@@ -5,6 +5,7 @@ import { createDb } from "../db"
 import * as schema from "../db/schema"
 import { createAuth } from "../auth"
 import { requireStaff, type StaffEnv } from "../middleware/require-staff"
+import { normalizeMobile, resolvePatient } from "../patient-record"
 import {
   sendBookingConfirmWhatsApp,
   sendOtpWhatsApp,
@@ -207,27 +208,6 @@ booking.post("/appointments", async (c) => {
     }>()
     .catch(() => null)
 
-  const patientName = body?.patientName?.trim()
-  if (!patientName || patientName.length < 2) {
-    return bad(c, "Enter the patient's full name")
-  }
-  const patientMobile = body?.mobile ? normalizePhone(body.mobile) : null
-  if (!patientMobile || !/^[6-9]\d{9}$/.test(patientMobile)) {
-    return bad(c, "Enter a valid 10-digit mobile number")
-  }
-  if (
-    body?.patientGender &&
-    !["male", "female", "other"].includes(body.patientGender)
-  ) {
-    return bad(c, "Invalid gender")
-  }
-  const age =
-    typeof body?.patientAgeYears === "number"
-      ? Math.trunc(body.patientAgeYears)
-      : null
-  if (age !== null && (age < 0 || age > 130)) {
-    return bad(c, "Enter a valid age")
-  }
   const clinic = body?.clinic ?? "bhagwanpur"
   if (!["juran_chhapra", "bhagwanpur"].includes(clinic)) {
     return bad(c, "Pick a clinic")
@@ -268,32 +248,105 @@ booking.post("/appointments", async (c) => {
     session && (session.user.role === "staff" || session.user.role === "admin")
       ? session.user
       : null
+  const patientUser = session?.user.role === "user" ? session.user : null
   const bookingToken = body?.bookingToken?.trim()
 
-  // Dashboard staff can book on a patient's behalf. Public callers, including
-  // signed-in patient accounts, must prove control of the submitted mobile.
-  if (!staffUser) {
-    if (ONLINE_BOOKING_PAUSED) {
-      return bad(c, ONLINE_BOOKING_PAUSED_MESSAGE, 503)
-    }
-    if (!bookingToken) {
-      return bad(c, "Verify the mobile number before booking", 401)
-    }
-    const [verifiedOtp] = await db
-      .select({ id: schema.bookingOtps.id })
-      .from(schema.bookingOtps)
-      .where(
-        and(
-          eq(schema.bookingOtps.id, bookingToken),
-          eq(schema.bookingOtps.mobile, patientMobile),
-          eq(schema.bookingOtps.verified, true),
-          gt(schema.bookingOtps.expiresAt, new Date()),
-        ),
-      )
+  let patientName: string
+  let patientMobile: string
+  let patientAddress: string | null = null
+  let patientGender: "male" | "female" | "other" | null = null
+  let patientAgeYears: number | null = null
+  let patientPid: string | null = null
+  let bookedBy: string | null = null
+
+  if (patientUser) {
+    const [userRow] = await db
+      .select()
+      .from(schema.user)
+      .where(eq(schema.user.id, patientUser.id))
       .limit(1)
-    if (!verifiedOtp) {
-      return bad(c, "Mobile verification expired. Request a new OTP.", 401)
+    if (!userRow) return bad(c, "Account not found", 404)
+
+    const patient = await resolvePatient(
+      db,
+      userRow.id,
+      userRow.phoneNumber,
+      userRow.email,
+    )
+    const mobile =
+      normalizeMobile(patient?.mobile ?? userRow.phoneNumber) ??
+      normalizeMobile((userRow.email ?? "").split("@")[0] ?? "")
+    const name = (patient?.fullName ?? userRow.name).trim()
+    if (!mobile) {
+      return bad(c, "Add your mobile number before booking", 409)
     }
+    if (name.length < 2 || /^Patient \d{4}$/.test(name)) {
+      return bad(c, "Complete your profile before booking", 409)
+    }
+
+    patientName = name
+    patientMobile = mobile
+    patientAddress = patient?.address ?? userRow.address ?? null
+    patientGender = patient?.gender ?? userRow.gender ?? null
+    patientAgeYears = patient?.ageYears ?? userRow.ageYears ?? null
+    patientPid = patient?.pid ?? null
+    bookedBy = patientUser.id
+  } else {
+    const requestedName = body?.patientName?.trim() ?? ""
+    if (requestedName.length < 2) {
+      return bad(c, "Enter the patient's full name")
+    }
+    const requestedMobile = body?.mobile ? normalizePhone(body.mobile) : null
+    if (!requestedMobile || !/^[6-9]\d{9}$/.test(requestedMobile)) {
+      return bad(c, "Enter a valid 10-digit mobile number")
+    }
+    if (
+      body?.patientGender &&
+      !["male", "female", "other"].includes(body.patientGender)
+    ) {
+      return bad(c, "Invalid gender")
+    }
+    const requestedAge =
+      typeof body?.patientAgeYears === "number"
+        ? Math.trunc(body.patientAgeYears)
+        : null
+    if (requestedAge !== null && (requestedAge < 0 || requestedAge > 130)) {
+      return bad(c, "Enter a valid age")
+    }
+
+    // Dashboard staff can book on a patient's behalf. Public callers must
+    // prove control of the submitted mobile.
+    if (!staffUser) {
+      if (ONLINE_BOOKING_PAUSED) {
+        return bad(c, ONLINE_BOOKING_PAUSED_MESSAGE, 503)
+      }
+      if (!bookingToken) {
+        return bad(c, "Verify the mobile number before booking", 401)
+      }
+      const [verifiedOtp] = await db
+        .select({ id: schema.bookingOtps.id })
+        .from(schema.bookingOtps)
+        .where(
+          and(
+            eq(schema.bookingOtps.id, bookingToken),
+            eq(schema.bookingOtps.mobile, requestedMobile),
+            eq(schema.bookingOtps.verified, true),
+            gt(schema.bookingOtps.expiresAt, new Date()),
+          ),
+        )
+        .limit(1)
+      if (!verifiedOtp) {
+        return bad(c, "Mobile verification expired. Request a new OTP.", 401)
+      }
+    }
+
+    patientName = requestedName
+    patientMobile = requestedMobile
+    patientAddress = body?.address?.trim() || null
+    patientGender = body?.patientGender ?? null
+    patientAgeYears = requestedAge
+    patientPid = null
+    bookedBy = staffUser?.id ?? null
   }
 
   // Queue number: max existing for this clinic + day, +1.
@@ -316,7 +369,7 @@ booking.post("/appointments", async (c) => {
 
   // One mobile can book many patients — no dedup, always a new request row.
   const id = newId()
-  if (!staffUser) {
+  if (!staffUser && !patientUser) {
     const claimed = await c.env.DB
       .prepare(
         "DELETE FROM booking_otps WHERE id = ? AND mobile = ? AND verified = 1 AND expires_at > ? RETURNING id",
@@ -330,21 +383,21 @@ booking.post("/appointments", async (c) => {
 
   await db.insert(schema.appointments).values({
     id,
-    patientPid: null,
+    patientPid,
     patientName,
     patientMobile,
-    patientAddress: body?.address?.trim() || null,
-    patientGender: body?.patientGender ?? null,
-    patientAgeYears: age,
+    patientAddress,
+    patientGender,
+    patientAgeYears,
     clinic,
     queueNumber,
-    bookedBy: staffUser?.id ?? null,
+    bookedBy,
     scheduledAt,
     status: "not_paid",
     paymentStatus: "unpaid",
   })
 
-  if (!staffUser) {
+  if (!staffUser && !patientUser) {
     const [year, month, day] = dateStr.split("-")
     c.executionCtx.waitUntil(
       sendBookingConfirmWhatsApp(c.env, patientMobile, id, {

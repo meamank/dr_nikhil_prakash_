@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/site-header"
 import { getSession } from "@/lib/auth-client"
 import { AppointmentsHeaderProvider } from "@/features/appointments/appointments-header-context"
 import { useMedicineCatalogueDownload } from "@/features/patients/hooks/useMedicineCatalogueDownload"
+import { StaffAppointmentNotifier } from "@/features/appointments/components/StaffAppointmentNotifier"
 
 export const Route = createFileRoute("/_authenticated")({
   beforeLoad: async ({ location }) => {
@@ -21,12 +22,7 @@ export const Route = createFileRoute("/_authenticated")({
     }
 
     if (session.user.role === "user") {
-      const isAppointments =
-        location.pathname === "/appointments" ||
-        location.pathname.startsWith("/appointments/")
-      if (!isAppointments) {
-        throw redirect({ to: "/appointments" })
-      }
+      throw redirect({ to: "/patient" })
     }
     return { session }
   },
@@ -44,6 +40,7 @@ function AppLayout() {
         } as React.CSSProperties
       }
     >
+      <StaffAppointmentNotifier />
       <AppointmentsHeaderProvider>
         <div className="flex min-h-svh w-full">
           <AppSidebar variant="inset" />

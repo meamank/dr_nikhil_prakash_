@@ -14,6 +14,7 @@ export const appointmentRowSchema = z.object({
   status: z.string(),
   paymentStatus: z.string(),
   paymentMode: z.enum(["cash", "upi"]).nullable(),
+  bookedBy: z.string().nullable().optional(),
   createdAt: z.union([z.string(), z.number()]),
 })
 

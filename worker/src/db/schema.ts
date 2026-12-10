@@ -36,6 +36,11 @@ export const user = sqliteTable("user", {
   isFirstLogin: integer("is_first_login", { mode: "boolean" })
     .notNull()
     .default(false),
+  // Patient onboarding, collected once after the first OTP sign-in.
+  ageYears: integer("age_years"),
+  address: text("address"),
+  gender: text("gender", { enum: ["male", "female", "other"] }),
+  onboardedAt: integer("onboarded_at", { mode: "timestamp" }),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),

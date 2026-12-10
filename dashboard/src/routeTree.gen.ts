@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthRouteRouteImport } from './routes/_auth/route'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as PatientRouteRouteImport } from './routes/patient/route'
 import { Route as AuthForgotPasswordRouteImport } from './routes/_auth/forgot-password'
 import { Route as AuthLoginRouteImport } from './routes/_auth/login'
 import { Route as AuthResetPasswordRouteImport } from './routes/_auth/reset-password'
@@ -20,10 +21,20 @@ import { Route as AuthenticatedAppointmentsRouteImport } from './routes/_authent
 import { Route as AuthenticatedMessagesRouteImport } from './routes/_authenticated/messages'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
+import { Route as PatientIndexRouteImport } from './routes/patient/index'
+import { Route as PatientAppointmentsRouteImport } from './routes/patient/appointments'
+import { Route as PatientBookRouteImport } from './routes/patient/book'
+import { Route as PatientMedicinesRouteImport } from './routes/patient/medicines'
+import { Route as PatientProfileRouteImport } from './routes/patient/profile'
+import { Route as PatientReportsRouteImport } from './routes/patient/reports'
+import { Route as PatientVisitsRouteRouteImport } from './routes/patient/visits/route'
+import { Route as AuthStaffLoginRouteImport } from './routes/_auth/staff/login'
 import { Route as AuthenticatedAppointmentsIndexRouteImport } from './routes/_authenticated/appointments/index'
 import { Route as AuthenticatedAppointmentsAddRouteImport } from './routes/_authenticated/appointments/add'
 import { Route as AuthenticatedPatientsIndexRouteImport } from './routes/_authenticated/patients/index'
 import { Route as AuthenticatedPatientsPatientIdRouteImport } from './routes/_authenticated/patients/$patientId'
+import { Route as PatientVisitsIndexRouteImport } from './routes/patient/visits/index'
+import { Route as PatientVisitsVisitIdRouteImport } from './routes/patient/visits/$visitId'
 
 const AuthRouteRoute = AuthRouteRouteImport.update({
   id: '/_auth',
@@ -31,6 +42,11 @@ const AuthRouteRoute = AuthRouteRouteImport.update({
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PatientRouteRoute = PatientRouteRouteImport.update({
+  id: '/patient',
+  path: '/patient',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthForgotPasswordRoute = AuthForgotPasswordRouteImport.update({
@@ -79,6 +95,46 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const PatientIndexRoute = PatientIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientAppointmentsRoute = PatientAppointmentsRouteImport.update({
+  id: '/appointments',
+  path: '/appointments',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientBookRoute = PatientBookRouteImport.update({
+  id: '/book',
+  path: '/book',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientMedicinesRoute = PatientMedicinesRouteImport.update({
+  id: '/medicines',
+  path: '/medicines',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientProfileRoute = PatientProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientReportsRoute = PatientReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const PatientVisitsRouteRoute = PatientVisitsRouteRouteImport.update({
+  id: '/visits',
+  path: '/visits',
+  getParentRoute: () => PatientRouteRoute,
+} as any)
+const AuthStaffLoginRoute = AuthStaffLoginRouteImport.update({
+  id: '/staff/login',
+  path: '/staff/login',
+  getParentRoute: () => AuthRouteRoute,
+} as any)
 const AuthenticatedAppointmentsIndexRoute =
   AuthenticatedAppointmentsIndexRouteImport.update({
     id: '/',
@@ -103,9 +159,21 @@ const AuthenticatedPatientsPatientIdRoute =
     path: '/patients/$patientId',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const PatientVisitsIndexRoute = PatientVisitsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PatientVisitsRouteRoute,
+} as any)
+const PatientVisitsVisitIdRoute = PatientVisitsVisitIdRouteImport.update({
+  id: '/$visitId',
+  path: '/$visitId',
+  getParentRoute: () => PatientVisitsRouteRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
+  '/patient': typeof PatientRouteRouteWithChildren
+  '/patient/visits': typeof PatientVisitsRouteRouteWithChildren
   '/forgot-password': typeof AuthForgotPasswordRoute
   '/login': typeof AuthLoginRoute
   '/reset-password': typeof AuthResetPasswordRoute
@@ -114,10 +182,19 @@ export interface FileRoutesByFullPath {
   '/messages': typeof AuthenticatedMessagesRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/patient/appointments': typeof PatientAppointmentsRoute
+  '/patient/book': typeof PatientBookRoute
+  '/patient/medicines': typeof PatientMedicinesRoute
+  '/patient/profile': typeof PatientProfileRoute
+  '/patient/reports': typeof PatientReportsRoute
+  '/patient/': typeof PatientIndexRoute
+  '/staff/login': typeof AuthStaffLoginRoute
   '/appointments/add': typeof AuthenticatedAppointmentsAddRoute
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/patient/visits/$visitId': typeof PatientVisitsVisitIdRoute
   '/appointments/': typeof AuthenticatedAppointmentsIndexRoute
   '/patients/': typeof AuthenticatedPatientsIndexRoute
+  '/patient/visits/': typeof PatientVisitsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AuthenticatedIndexRoute
@@ -128,15 +205,26 @@ export interface FileRoutesByTo {
   '/messages': typeof AuthenticatedMessagesRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
+  '/patient/appointments': typeof PatientAppointmentsRoute
+  '/patient/book': typeof PatientBookRoute
+  '/patient/medicines': typeof PatientMedicinesRoute
+  '/patient/profile': typeof PatientProfileRoute
+  '/patient/reports': typeof PatientReportsRoute
+  '/patient': typeof PatientIndexRoute
+  '/staff/login': typeof AuthStaffLoginRoute
   '/appointments/add': typeof AuthenticatedAppointmentsAddRoute
   '/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/patient/visits/$visitId': typeof PatientVisitsVisitIdRoute
   '/appointments': typeof AuthenticatedAppointmentsIndexRoute
   '/patients': typeof AuthenticatedPatientsIndexRoute
+  '/patient/visits': typeof PatientVisitsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_auth': typeof AuthRouteRouteWithChildren
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/patient': typeof PatientRouteRouteWithChildren
+  '/patient/visits': typeof PatientVisitsRouteRouteWithChildren
   '/_auth/forgot-password': typeof AuthForgotPasswordRoute
   '/_auth/login': typeof AuthLoginRoute
   '/_auth/reset-password': typeof AuthResetPasswordRoute
@@ -145,16 +233,27 @@ export interface FileRoutesById {
   '/_authenticated/messages': typeof AuthenticatedMessagesRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
+  '/patient/appointments': typeof PatientAppointmentsRoute
+  '/patient/book': typeof PatientBookRoute
+  '/patient/medicines': typeof PatientMedicinesRoute
+  '/patient/profile': typeof PatientProfileRoute
+  '/patient/reports': typeof PatientReportsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/patient/': typeof PatientIndexRoute
+  '/_auth/staff/login': typeof AuthStaffLoginRoute
   '/_authenticated/appointments/add': typeof AuthenticatedAppointmentsAddRoute
   '/_authenticated/patients/$patientId': typeof AuthenticatedPatientsPatientIdRoute
+  '/patient/visits/$visitId': typeof PatientVisitsVisitIdRoute
   '/_authenticated/appointments/': typeof AuthenticatedAppointmentsIndexRoute
   '/_authenticated/patients/': typeof AuthenticatedPatientsIndexRoute
+  '/patient/visits/': typeof PatientVisitsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/patient'
+    | '/patient/visits'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
@@ -163,10 +262,19 @@ export interface FileRouteTypes {
     | '/messages'
     | '/reports'
     | '/settings'
+    | '/patient/appointments'
+    | '/patient/book'
+    | '/patient/medicines'
+    | '/patient/profile'
+    | '/patient/reports'
+    | '/patient/'
+    | '/staff/login'
     | '/appointments/add'
     | '/patients/$patientId'
+    | '/patient/visits/$visitId'
     | '/appointments/'
     | '/patients/'
+    | '/patient/visits/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -177,14 +285,25 @@ export interface FileRouteTypes {
     | '/messages'
     | '/reports'
     | '/settings'
+    | '/patient/appointments'
+    | '/patient/book'
+    | '/patient/medicines'
+    | '/patient/profile'
+    | '/patient/reports'
+    | '/patient'
+    | '/staff/login'
     | '/appointments/add'
     | '/patients/$patientId'
+    | '/patient/visits/$visitId'
     | '/appointments'
     | '/patients'
+    | '/patient/visits'
   id:
     | '__root__'
     | '/_auth'
     | '/_authenticated'
+    | '/patient'
+    | '/patient/visits'
     | '/_auth/forgot-password'
     | '/_auth/login'
     | '/_auth/reset-password'
@@ -193,16 +312,26 @@ export interface FileRouteTypes {
     | '/_authenticated/messages'
     | '/_authenticated/reports'
     | '/_authenticated/settings'
+    | '/patient/appointments'
+    | '/patient/book'
+    | '/patient/medicines'
+    | '/patient/profile'
+    | '/patient/reports'
     | '/_authenticated/'
+    | '/patient/'
+    | '/_auth/staff/login'
     | '/_authenticated/appointments/add'
     | '/_authenticated/patients/$patientId'
+    | '/patient/visits/$visitId'
     | '/_authenticated/appointments/'
     | '/_authenticated/patients/'
+    | '/patient/visits/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthRouteRoute: typeof AuthRouteRouteWithChildren
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  PatientRouteRoute: typeof PatientRouteRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -219,6 +348,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/patient': {
+      id: '/patient'
+      path: '/patient'
+      fullPath: '/patient'
+      preLoaderRoute: typeof PatientRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_auth/forgot-password': {
@@ -284,6 +420,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/patient/': {
+      id: '/patient/'
+      path: '/'
+      fullPath: '/patient/'
+      preLoaderRoute: typeof PatientIndexRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/appointments': {
+      id: '/patient/appointments'
+      path: '/appointments'
+      fullPath: '/patient/appointments'
+      preLoaderRoute: typeof PatientAppointmentsRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/book': {
+      id: '/patient/book'
+      path: '/book'
+      fullPath: '/patient/book'
+      preLoaderRoute: typeof PatientBookRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/medicines': {
+      id: '/patient/medicines'
+      path: '/medicines'
+      fullPath: '/patient/medicines'
+      preLoaderRoute: typeof PatientMedicinesRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/profile': {
+      id: '/patient/profile'
+      path: '/profile'
+      fullPath: '/patient/profile'
+      preLoaderRoute: typeof PatientProfileRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/reports': {
+      id: '/patient/reports'
+      path: '/reports'
+      fullPath: '/patient/reports'
+      preLoaderRoute: typeof PatientReportsRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/patient/visits': {
+      id: '/patient/visits'
+      path: '/visits'
+      fullPath: '/patient/visits'
+      preLoaderRoute: typeof PatientVisitsRouteRouteImport
+      parentRoute: typeof PatientRouteRoute
+    }
+    '/_auth/staff/login': {
+      id: '/_auth/staff/login'
+      path: '/staff/login'
+      fullPath: '/staff/login'
+      preLoaderRoute: typeof AuthStaffLoginRouteImport
+      parentRoute: typeof AuthRouteRoute
+    }
     '/_authenticated/appointments/': {
       id: '/_authenticated/appointments/'
       path: '/'
@@ -312,6 +504,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPatientsPatientIdRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/patient/visits/': {
+      id: '/patient/visits/'
+      path: '/'
+      fullPath: '/patient/visits/'
+      preLoaderRoute: typeof PatientVisitsIndexRouteImport
+      parentRoute: typeof PatientVisitsRouteRoute
+    }
+    '/patient/visits/$visitId': {
+      id: '/patient/visits/$visitId'
+      path: '/$visitId'
+      fullPath: '/patient/visits/$visitId'
+      preLoaderRoute: typeof PatientVisitsVisitIdRouteImport
+      parentRoute: typeof PatientVisitsRouteRoute
+    }
   }
 }
 
@@ -320,6 +526,7 @@ interface AuthRouteRouteChildren {
   AuthLoginRoute: typeof AuthLoginRoute
   AuthResetPasswordRoute: typeof AuthResetPasswordRoute
   AuthSignupRoute: typeof AuthSignupRoute
+  AuthStaffLoginRoute: typeof AuthStaffLoginRoute
 }
 
 const AuthRouteRouteChildren: AuthRouteRouteChildren = {
@@ -327,6 +534,7 @@ const AuthRouteRouteChildren: AuthRouteRouteChildren = {
   AuthLoginRoute: AuthLoginRoute,
   AuthResetPasswordRoute: AuthResetPasswordRoute,
   AuthSignupRoute: AuthSignupRoute,
+  AuthStaffLoginRoute: AuthStaffLoginRoute,
 }
 
 const AuthRouteRouteWithChildren = AuthRouteRoute._addFileChildren(
@@ -372,9 +580,47 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
 const AuthenticatedRouteRouteWithChildren =
   AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
+interface PatientVisitsRouteRouteChildren {
+  PatientVisitsVisitIdRoute: typeof PatientVisitsVisitIdRoute
+  PatientVisitsIndexRoute: typeof PatientVisitsIndexRoute
+}
+
+const PatientVisitsRouteRouteChildren: PatientVisitsRouteRouteChildren = {
+  PatientVisitsVisitIdRoute: PatientVisitsVisitIdRoute,
+  PatientVisitsIndexRoute: PatientVisitsIndexRoute,
+}
+
+const PatientVisitsRouteRouteWithChildren =
+  PatientVisitsRouteRoute._addFileChildren(PatientVisitsRouteRouteChildren)
+
+interface PatientRouteRouteChildren {
+  PatientVisitsRouteRoute: typeof PatientVisitsRouteRouteWithChildren
+  PatientAppointmentsRoute: typeof PatientAppointmentsRoute
+  PatientBookRoute: typeof PatientBookRoute
+  PatientMedicinesRoute: typeof PatientMedicinesRoute
+  PatientProfileRoute: typeof PatientProfileRoute
+  PatientReportsRoute: typeof PatientReportsRoute
+  PatientIndexRoute: typeof PatientIndexRoute
+}
+
+const PatientRouteRouteChildren: PatientRouteRouteChildren = {
+  PatientVisitsRouteRoute: PatientVisitsRouteRouteWithChildren,
+  PatientAppointmentsRoute: PatientAppointmentsRoute,
+  PatientBookRoute: PatientBookRoute,
+  PatientMedicinesRoute: PatientMedicinesRoute,
+  PatientProfileRoute: PatientProfileRoute,
+  PatientReportsRoute: PatientReportsRoute,
+  PatientIndexRoute: PatientIndexRoute,
+}
+
+const PatientRouteRouteWithChildren = PatientRouteRoute._addFileChildren(
+  PatientRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   AuthRouteRoute: AuthRouteRouteWithChildren,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  PatientRouteRoute: PatientRouteRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

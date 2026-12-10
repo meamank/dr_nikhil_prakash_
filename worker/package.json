@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "wrangler dev --assets .dev-assets",
     "deploy": "cd ../dashboard && bun run build && cd ../worker && bunx wrangler deploy",
     "cf-typegen": "wrangler types",
     "typecheck": "tsc --noEmit",

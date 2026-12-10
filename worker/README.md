@@ -8,6 +8,52 @@ bun run db:migrate:local
 bun run dev
 ```
 
+### Local assets and `spawn EBADF`
+
+Production serves the built SPA from `../dashboard/dist`. That folder contains
+roughly 15,000 generated medicine-catalogue JSON files, and `wrangler dev` can
+fail with `spawn EBADF` on macOS while scanning it. The `dev` script therefore
+overrides the assets directory with the empty `.dev-assets/` folder:
+
+```bash
+wrangler dev --assets .dev-assets
+```
+
+The Worker serves `/api/*`; run the dashboard separately with Vite on
+`http://localhost:5173`. The full `[assets]` directory is still used by
+`wrangler deploy`.
+
+## SMS OTP login (APITxT)
+
+Better Auth's phone-number plugin generates and verifies the code; the Worker
+only delivers it through APITxT.
+
+Local development (`.dev.vars`):
+
+```dotenv
+APITXT_AUTH_KEY=""
+APITXT_DEV_LOG_OTP="true"
+```
+
+With the key empty and `APITXT_DEV_LOG_OTP=true`, the OTP is printed to the
+Wrangler console instead of sending an SMS.
+
+Production:
+
+```bash
+bunx wrangler secret put APITXT_AUTH_KEY
+```
+
+The code sends `POST https://apitxt.com/api/sendOTP` with the mobile number in
+`91XXXXXXXXXX` form and `channel=sms`. Configure the default SMS OTP template
+and sender in the APITxT dashboard, or set `APITXT_TEMPLATE_ID` to use a
+specific SMS template. Sends are throttled to one per mobile per minute and five
+per mobile per ten minutes.
+
+Public password sign-up is disabled. A new patient signs in with OTP, then the
+portal asks for name, age and address once. Staff and admins continue to use
+password credentials; patient password sign-in is rejected by the Worker.
+
 ## WhatsApp booking OTP
 
 Create `worker/.dev.vars` for local testing (this file is gitignored):

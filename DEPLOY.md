@@ -62,6 +62,16 @@ openssl rand -base64 32
 bunx wrangler secret put BETTER_AUTH_SECRET   # paste the generated value
 ```
 
+Configure the SMS OTP provider (APITxT → Dashboard → API Keys):
+
+```bash
+bunx wrangler secret put APITXT_AUTH_KEY       # paste the APITxT API key
+```
+
+`APITXT_AUTH_KEY` is required for mobile OTP login. In local development you
+can leave it unset and set `APITXT_DEV_LOG_OTP="true"` in `.dev.vars` to print
+OTPs to the Wrangler console instead of sending SMS.
+
 ### 2. Connect the Worker to GitHub (auto-deploy on push to `main`)
 
 1. Cloudflare Dashboard → **Workers & Pages** → **Create** → **Worker** →
@@ -173,7 +183,7 @@ cd worker && bun run dev     # http://localhost:8787 (API + dashboard)
 
 1. **`database_id` placeholder** — pushing before replacing it in `wrangler.toml` will fail the Worker build. Do step 1 first.
 2. **Dashboard must be built before the Worker deploy** — the build command in step 2 handles this; don't run `wrangler deploy` alone without building.
-3. **Secrets** — only `BETTER_AUTH_SECRET` is secret (via `wrangler secret put`). `.dev.vars` and `.env.production` are gitignored / non-sensitive.
+3. **Secrets** — `BETTER_AUTH_SECRET` and `APITXT_AUTH_KEY` are secret (via `wrangler secret put`). `.dev.vars` and `.env.production` are gitignored / non-sensitive.
 4. **Pages project names are globally unique** — if `drnikhilprakash` is taken, pick e.g. `drnikhil-web` and update the project name in step 3.
 5. **Monorepo root** — both Cloudflare projects build from repo root `/`
    (so `bun` sees `bun.lock` + workspaces); they differ only by build command

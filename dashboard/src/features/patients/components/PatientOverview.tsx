@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ibsSummary, t2dmSummary, type VisitData } from "./VisitForm"
+import { diabetesIntakeSummary, ibsSummary, t2dmSummary, type VisitData } from "./VisitForm"
 
 const logoForestUrl = new URL(
   "../../../../../web/public/images/logo_forest.svg",
@@ -700,6 +700,11 @@ function DiseaseAssessmentsTable({ visits }: { visits: VisitData[] }) {
     if (visit.t2dmAssessment) {
       const items = t2dmSummary(visit.t2dmAssessment)
       if (items.length > 0) assessments.push({ type: "T2DM", items })
+    }
+    if (visit.diabetesIntake) {
+      const items = diabetesIntakeSummary(visit.diabetesIntake)
+      if (items.length > 0)
+        assessments.push({ type: "Diabetes intake", items })
     }
     if (visit.ibsAssessment) {
       const items = ibsSummary(visit.ibsAssessment)

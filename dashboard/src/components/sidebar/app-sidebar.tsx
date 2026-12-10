@@ -60,14 +60,6 @@ const adminItems = [
   },
 ]
 
-const userItems = [
-  {
-    title: "Appointments",
-    url: "/appointments",
-    icon: ClipboardClock,
-  },
-]
-
 const staffItems = adminItems.filter((item) => item.url !== "/settings")
 
 type NavItemProps = (typeof adminItems)[number] & {
@@ -132,7 +124,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const role = session?.user?.role ? session.user.role.toUpperCase() : "user"
 
   const navBar =
-    role === "ADMIN" ? adminItems : role === "STAFF" ? staffItems : userItems
+    role === "ADMIN" ? adminItems : role === "STAFF" ? staffItems : []
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>

@@ -4,6 +4,42 @@
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/roboto";
 
+@font-face {
+    font-family: "Google Sans Flex";
+    src: url("./assets/fonts/google_sans_flex_regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Google Sans Flex";
+    src: url("./assets/fonts/google_sans_flex_medium.ttf") format("truetype");
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Google Sans Flex";
+    src: url("./assets/fonts/google_sans_flex_semibold.ttf") format("truetype");
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Google Sans Flex";
+    src: url("./assets/fonts/google_sans_flex_bold.ttf") format("truetype");
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: "Google Sans Flex";
+    src: url("./assets/fonts/google_sans_flex_extrabold.ttf") format("truetype");
+    font-weight: 800;
+    font-style: normal;
+    font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 :root {
@@ -78,6 +114,18 @@
 @theme inline {
     --font-sans: 'Inter Variable', sans-serif;
     --font-heading: 'Roboto Variable', sans-serif;
+    --font-patient: 'Google Sans Flex', 'Inter Variable', sans-serif;
+    --color-patient-blue: #0843c5;
+    --color-patient-blue-deep: #003cc3;
+    --color-patient-navy: #0a1a4b;
+    --color-patient-mint: #a9ecdd;
+    --color-patient-mint-deep: #7fd6c2;
+    --color-patient-coral: #ffc7ba;
+    --color-patient-coral-deep: #f78874;
+    --color-patient-peri: #a9c0ff;
+    --color-patient-teal: #b0d0dd;
+    --color-patient-track: #edeaf4;
+    --color-patient-page: #fbfaff;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);

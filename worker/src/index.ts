@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { cors } from "hono/cors"
-import { eq } from "drizzle-orm"
+import { and, desc, eq, gte } from "drizzle-orm"
 import { normalizePhone } from "@repo/shared"
 import { createDb } from "./db"
 import * as schema from "./db/schema"
@@ -10,6 +10,7 @@ import patients from "./routes/patients"
 import chiefComplaints from "./routes/chief-complaints"
 import clinicalOptions from "./routes/clinical-options"
 import staff from "./routes/staff"
+import portal from "./routes/portal"
 import whatsappWebhook from "./routes/whatsapp-webhook"
 import { requireStaff, type StaffVariables } from "./middleware/require-staff"
 
@@ -35,51 +36,183 @@ app.use(
 )
 
 
-const PUBLIC_SIGNUP_PATHS = new Set([
-  "/api/auth/sign-up/email",
-  "/api/auth/sign-up/phone-number",
-])
-
 app.use("/api/auth/sign-up/*", async (c, next) => {
-  if (c.req.method === "POST" && PUBLIC_SIGNUP_PATHS.has(c.req.path)) {
-    const body = await c.req.json<Record<string, unknown>>().catch(() => null)
-    if (body) {
-
-      if (typeof body.phoneNumber === "string" && body.phoneNumber.trim() !== "") {
-        const normalized = normalizePhone(body.phoneNumber as string)
-        if (normalized && /^\d{10}$/.test(normalized)) {
-
-          try {
-            const db = createDb(c.env.DB)
-            const existing = await db
-              .select({ id: schema.user.id })
-              .from(schema.user)
-              .where(eq(schema.user.phoneNumber, normalized))
-              .limit(1)
-            if (existing.length > 0) {
-              return c.json({ error: "Mobile number already registered" }, 409)
-            }
-          } catch (e) {
-            console.error("phone check failed", e)
-          }
-          body.phoneNumber = normalized 
-        }
-      }
-
-      body.role = "user" // always override — never trust the client
-      c.set(
-        "patchedRequest",
-        new Request(c.req.url, {
-          method: c.req.method,
-          body: JSON.stringify(body),
-          headers: c.req.raw.headers,
-        }),
-      )
-    }
+  if (c.req.method === "POST") {
+    return c.json(
+      {
+        error:
+          "Sign-up is disabled. Sign in with your mobile number using OTP.",
+        message:
+          "Sign-up is disabled. Sign in with your mobile number using OTP.",
+      },
+      403,
+    )
   }
   await next()
 })
 
+// Patients must use the mobile OTP flow. Staff and admins keep password
+// sign-in for the clinic workspace.
+const STAFF_SIGN_IN_PATHS = new Set([
+  "/api/auth/sign-in/email",
+  "/api/auth/sign-in/username",
+  "/api/auth/sign-in/phone-number",
+])
+
+app.use("/api/auth/sign-in/*", async (c, next) => {
+  if (c.req.method !== "POST" || !STAFF_SIGN_IN_PATHS.has(c.req.path)) {
+    return next()
+  }
+
+  const body = await c.req
+    .json<Record<string, unknown>>()
+    .catch(() => null)
+  if (!body) return next()
+
+  if (typeof body.phoneNumber === "string") {
+    const phone = normalizePhone(body.phoneNumber)
+    if (phone) body.phoneNumber = phone
+  }
+
+  const where =
+    typeof body.email === "string"
+      ? eq(schema.user.email, body.email.trim().toLowerCase())
+      : typeof body.username === "string"
+        ? eq(schema.user.username, body.username.trim().toLowerCase())
+        : typeof body.phoneNumber === "string"
+          ? eq(schema.user.phoneNumber, body.phoneNumber as string)
+          : null
+
+  // The body was consumed to look up the account; the auth handler still needs it.
+  const headers = new Headers(c.req.raw.headers)
+  headers.set("Content-Type", "application/json")
+  headers.delete("Content-Length")
+  c.set(
+    "patchedRequest",
+    new Request(c.req.url, {
+      method: c.req.method,
+      body: JSON.stringify(body),
+      headers,
+    }),
+  )
+
+  if (!where) return next()
+
+  const db = createDb(c.env.DB)
+  const [account] = await db
+    .select({ role: schema.user.role })
+    .from(schema.user)
+    .where(where)
+    .limit(1)
+
+  if (account?.role === "user") {
+    return c.json(
+      {
+        error: "Patients sign in with a mobile OTP.",
+        message: "Patients sign in with a mobile OTP.",
+      },
+      403,
+    )
+  }
+
+  await next()
+})
+
+
+const PHONE_OTP_PATHS = new Set([
+  "/api/auth/phone-number/send-otp",
+  "/api/auth/phone-number/verify",
+])
+
+// Normalize mobile numbers before Better Auth stores the verification key, and
+// throttle public OTP sends so the SMS wallet cannot be drained.
+app.use("/api/auth/phone-number/*", async (c, next) => {
+  if (c.req.method !== "POST" || !PHONE_OTP_PATHS.has(c.req.path)) {
+    return next()
+  }
+
+  const body = await c.req
+    .json<Record<string, unknown>>()
+    .catch(() => null)
+  if (!body || typeof body.phoneNumber !== "string") {
+    return c.json(
+      {
+        error: "Enter a valid mobile number",
+        message: "Enter a valid mobile number",
+      },
+      400,
+    )
+  }
+
+  const phone = normalizePhone(body.phoneNumber)
+  if (!phone || !/^[6-9]\d{9}$/.test(phone)) {
+    return c.json(
+      {
+        error: "Enter a valid 10-digit mobile number",
+        message: "Enter a valid 10-digit mobile number",
+      },
+      400,
+    )
+  }
+  body.phoneNumber = phone
+
+  if (c.req.path === "/api/auth/phone-number/send-otp") {
+    const db = createDb(c.env.DB)
+    const rows = await db
+      .select({ createdAt: schema.verification.createdAt })
+      .from(schema.verification)
+      .where(
+        and(
+          eq(schema.verification.identifier, phone),
+          gte(
+            schema.verification.createdAt,
+            new Date(Date.now() - 10 * 60 * 1000),
+          ),
+        ),
+      )
+      .orderBy(desc(schema.verification.createdAt))
+      .limit(5)
+
+    const latest = rows[0]
+    if (latest) {
+      const elapsed = Date.now() - latest.createdAt.getTime()
+      if (elapsed < 60_000) {
+        const retryAfter = Math.ceil((60_000 - elapsed) / 1000)
+        c.header("Retry-After", String(retryAfter))
+        return c.json(
+          {
+            error: `Please wait ${retryAfter} seconds before requesting another OTP.`,
+            message: `Please wait ${retryAfter} seconds before requesting another OTP.`,
+          },
+          429,
+        )
+      }
+    }
+    if (rows.length >= 5) {
+      c.header("Retry-After", "600")
+      return c.json(
+        {
+          error: "Too many OTP requests. Please try again later.",
+          message: "Too many OTP requests. Please try again later.",
+        },
+        429,
+      )
+    }
+  }
+
+  const headers = new Headers(c.req.raw.headers)
+  headers.set("Content-Type", "application/json")
+  headers.delete("Content-Length")
+  c.set(
+    "patchedRequest",
+    new Request(c.req.url, {
+      method: c.req.method,
+      body: JSON.stringify(body),
+      headers,
+    }),
+  )
+  await next()
+})
 
 app.all("/api/auth/*", (c) => {
   c.header("Cache-Control", "no-store")
@@ -116,6 +249,7 @@ app.route("/api/patients", patients)
 app.route("/api/chief-complaints", chiefComplaints)
 app.route("/api/clinical-options", clinicalOptions)
 app.route("/api/staff", staff)
+app.route("/api/portal", portal)
 app.route("/api/whatsapp", whatsappWebhook)
 
 export default app

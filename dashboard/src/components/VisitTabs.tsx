@@ -51,13 +51,17 @@ type StoredVisit = {
 }
 
 function toVisitData(visit: StoredVisit): VisitData {
+  const details = visit.details as Partial<VisitValues>
   return {
-    ...visit.details,
+    ...details,
+    t2dmAssessment: details.t2dmAssessment ?? null,
+    ibsAssessment: details.ibsAssessment ?? null,
+    diabetesIntake: details.diabetesIntake ?? null,
     id: visit.id,
     visitDate: visit.visitDate,
     label: formatVisitLabel(visit.visitDate),
     status: "saved",
-  }
+  } as VisitData
 }
 
 function visitQueryKey(pid: string) {
@@ -150,6 +154,7 @@ export function VisitTabs({
         remarks: "",
         t2dmAssessment: null,
         ibsAssessment: null,
+        diabetesIntake: null,
         status: "draft",
       },
     ])

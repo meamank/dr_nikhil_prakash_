@@ -26,9 +26,15 @@ import { IbsAssessmentForm } from "./assessments/IbsAssessmentForm"
 import { LabReportsInput, type LabReport } from "./LabReportsInput"
 import { MedicinesInput, type Medicine } from "./MedicinesInput"
 import { T2dmAssessmentForm } from "./assessments/T2dmAssessmentForm"
+import { DiabetesIntakeForm } from "./assessments/DiabetesIntakeForm"
 import {
+  diabetesBarrierOptions,
+  diabetesConditionOptions,
+  diabetesPrimaryReasonOptions,
+  emptyDiabetesIntake,
   emptyIbsAssessment,
   emptyT2dmAssessment,
+  type DiabetesIntake,
   type IbsAssessment,
   type T2dmAssessment,
 } from "./visit-form.types"
@@ -150,14 +156,154 @@ export function ibsSummary(value: IbsAssessment): string[] {
   return entries
 }
 
+export function diabetesIntakeSummary(value: DiabetesIntake): string[] {
+  const entries: string[] = []
+  if (value.visitType) entries.push(`Visit: ${value.visitType}`)
+  if (value.diagnosisYear || value.durationYears) {
+    const parts = [
+      value.diagnosisYear ? `diagnosed ${value.diagnosisYear}` : "",
+      value.durationYears ? `${value.durationYears}y duration` : "",
+      value.diagnosedAs ? value.diagnosedAs : "",
+    ].filter(Boolean)
+    if (parts.length) entries.push(`Diabetes: ${parts.join(", ")}`)
+  } else if (value.diagnosedAs) {
+    entries.push(`Diagnosed as: ${value.diagnosedAs}`)
+  }
+  const history: string[] = []
+  if (value.familyHistory)
+    history.push(`Family history: ${value.familyHistory}`)
+  if (value.previousHospitalisation)
+    history.push(`Prev. hospitalisation: ${value.previousHospitalisation}`)
+  if (value.historyDkaHhs) history.push(`DKA/HHS: ${value.historyDkaHhs}`)
+  entries.push(...history)
+  if (value.primaryReasons.length) {
+    const labels = value.primaryReasons.map(
+      (reason) =>
+        diabetesPrimaryReasonOptions.find((option) => option.value === reason)
+          ?.label ?? reason
+    )
+    entries.push(
+      `Reason: ${labels.join("; ")}${value.primaryReasonOther ? ` — ${value.primaryReasonOther}` : ""}`
+    )
+  }
+  const vitals: string[] = []
+  if (value.heightCm) vitals.push(`Ht ${value.heightCm}cm`)
+  if (value.waistCm) vitals.push(`Waist ${value.waistCm}cm`)
+  if (value.pulseBpm) vitals.push(`Pulse ${value.pulseBpm}/min`)
+  if (value.capillaryGlucose)
+    vitals.push(
+      `CBG ${value.capillaryGlucose}mg/dL${value.glucoseTiming ? ` (${value.glucoseTiming})` : ""}`
+    )
+  if (vitals.length) entries.push(vitals.join(" · "))
+  const symptomLabels: Array<[keyof DiabetesIntake, string]> = [
+    ["symPolyuria", "Polyuria"],
+    ["symPolydipsia", "Polydipsia"],
+    ["symIncreasedAppetite", "Increased appetite"],
+    ["symWeightLoss", "Weight loss"],
+    ["symFatigue", "Fatigue"],
+    ["symBlurredVision", "Blurred vision"],
+    ["symTinglingNumbnessFeet", "Tingling/numbness feet"],
+    ["symBurningFeet", "Burning feet"],
+    ["symRecurrentInfections", "Recurrent infections"],
+    ["symErectileDysfunction", "Erectile dysfunction"],
+    ["symChestPain", "Chest pain"],
+    ["symExertionalBreathlessness", "Exertional breathlessness"],
+    ["symPedalOedema", "Pedal oedema"],
+    ["symFootWound", "Foot wound"],
+    ["symNoActiveSymptoms", "No active symptoms"],
+  ]
+  const symptoms = symptomLabels
+    .filter(([key]) => value[key] === true)
+    .map(([, label]) => label)
+  if (value.otherSymptoms) symptoms.push(value.otherSymptoms)
+  if (symptoms.length) entries.push(`Symptoms: ${symptoms.join(", ")}`)
+  if (value.onInsulin === "Yes") {
+    const insulin = [
+      value.insulinType,
+      value.insulinUnits ? `${value.insulinUnits}U` : "",
+      value.insulinTiming,
+    ]
+      .filter(Boolean)
+      .join(" ")
+    entries.push(`Insulin: ${insulin || "Yes"}`)
+  } else if (value.onInsulin === "No") {
+    entries.push("Insulin: No")
+  }
+  if (value.adherence) entries.push(`Adherence: ${value.adherence}`)
+  if (value.homeMonitoring)
+    entries.push(
+      `Monitoring: ${value.homeMonitoring}${value.recentFasting ? `, F ${value.recentFasting}` : ""}${value.recentPp ? `, PP ${value.recentPp}` : ""}`
+    )
+  if (value.hypo30d === "Yes")
+    entries.push(
+      `Hypo (30d): Yes${value.hypoEpisodes ? ` x${value.hypoEpisodes}` : ""}${value.nocturnalHypo ? `, nocturnal ${value.nocturnalHypo}` : ""}`
+    )
+  else if (value.hypo30d) entries.push(`Hypo (30d): ${value.hypo30d}`)
+  if (value.conditions.length) {
+    const labels = value.conditions.map(
+      (condition) =>
+        diabetesConditionOptions.find((option) => option.value === condition)
+          ?.label ?? condition
+    )
+    entries.push(
+      `Comorbidities: ${labels.join(", ")}${value.otherCondition ? ` (${value.otherCondition})` : ""}`
+    )
+  }
+  if (value.pregnancyNote)
+    entries.push(`Pregnancy note: ${value.pregnancyNote}`)
+  const complications: Array<[keyof DiabetesIntake, string]> = [
+    ["compRetinopathy", "Retinopathy"],
+    ["compNephropathy", "Nephropathy"],
+    ["compPeripheralNeuropathy", "Peripheral neuropathy"],
+    ["compAutonomicNeuropathy", "Autonomic neuropathy"],
+    ["compCad", "CAD"],
+    ["compHeartFailure", "Heart failure"],
+    ["compPad", "PAD"],
+    ["compFootDisease", "Foot disease"],
+  ]
+  const present = complications
+    .filter(([key]) => value[key] === "Present")
+    .map(([, label]) => label)
+  if (present.length) entries.push(`Complications present: ${present.join(", ")}`)
+  const lifestyle: string[] = []
+  if (value.diet) lifestyle.push(value.diet)
+  if (value.staple) lifestyle.push(`Staple: ${value.staple}`)
+  if (value.activityMinPerDay)
+    lifestyle.push(`Activity ${value.activityMinPerDay} min/d`)
+  if (value.tobacco) lifestyle.push(`Tobacco: ${value.tobacco}`)
+  if (value.alcohol) lifestyle.push(`Alcohol: ${value.alcohol}`)
+  if (lifestyle.length) entries.push(`Lifestyle: ${lifestyle.join(", ")}`)
+  if (value.barriers.length) {
+    const labels = value.barriers.map(
+      (barrier) =>
+        diabetesBarrierOptions.find((option) => option.value === barrier)
+          ?.label ?? barrier
+    )
+    entries.push(`Barriers: ${labels.join(", ")}`)
+  }
+  if (value.primaryGoal) entries.push(`Goal: ${value.primaryGoal}`)
+  return entries
+}
+
 function inferredDiagnoses(value: {
   t2dmAssessment: T2dmAssessment | null
   ibsAssessment: IbsAssessment | null
+  diabetesIntake: DiabetesIntake | null
 }): string[] {
+  const diabetesLabel =
+    value.diabetesIntake?.diagnosedAs === "T1DM"
+      ? "T1DM"
+      : value.diabetesIntake?.diagnosedAs === "T2DM"
+        ? "T2DM"
+        : value.diabetesIntake &&
+            hasDiabetesIntakeAnswers(value.diabetesIntake)
+          ? "Diabetes"
+          : null
   return [
     value.t2dmAssessment && hasT2dmAnswers(value.t2dmAssessment)
       ? "T2DM"
       : null,
+    diabetesLabel,
     value.ibsAssessment && hasIbsAnswers(value.ibsAssessment) ? "IBS" : null,
   ].filter((diagnosis): diagnosis is string => diagnosis !== null)
 }
@@ -166,6 +312,7 @@ function displayDiagnoses(value: {
   diagnosis: string[]
   t2dmAssessment: T2dmAssessment | null
   ibsAssessment: IbsAssessment | null
+  diabetesIntake: DiabetesIntake | null
 }): string[] {
   return value.diagnosis.length > 0 ? value.diagnosis : inferredDiagnoses(value)
 }
@@ -186,6 +333,7 @@ export type VisitData = {
   remarks: string
   t2dmAssessment: T2dmAssessment | null
   ibsAssessment: IbsAssessment | null
+  diabetesIntake: DiabetesIntake | null
   status: "draft" | "saved"
 }
 
@@ -385,6 +533,7 @@ function getVisitValues(visit: VisitData): VisitValues {
     remarks: formatClinicalText(visit.remarks),
     t2dmAssessment: visit.t2dmAssessment ? { ...visit.t2dmAssessment } : null,
     ibsAssessment: visit.ibsAssessment ? { ...visit.ibsAssessment } : null,
+    diabetesIntake: visit.diabetesIntake ? { ...visit.diabetesIntake } : null,
   }
 }
 
@@ -408,6 +557,21 @@ function hasIbsAnswers(value: IbsAssessment): boolean {
   )
 }
 
+function hasDiabetesIntakeAnswers(value: DiabetesIntake): boolean {
+  return (
+    value.primaryReasons.length > 0 ||
+    value.conditions.length > 0 ||
+    value.barriers.length > 0 ||
+    (Object.keys(value) as Array<keyof DiabetesIntake>).some((key) => {
+      const field = value[key]
+      if (Array.isArray(field)) return field.length > 0
+      if (typeof field === "boolean") return field === true
+      if (typeof field === "string") return field.trim() !== ""
+      return false
+    })
+  )
+}
+
 export function VisitForm({
   visit,
   onSave,
@@ -420,8 +584,9 @@ export function VisitForm({
   const [pendingOptionCount, setPendingOptionCount] = useState(0)
   const [confirmRemoveT2dm, setConfirmRemoveT2dm] = useState(false)
   const [confirmRemoveIbs, setConfirmRemoveIbs] = useState(false)
+  const [confirmRemoveDiabetes, setConfirmRemoveDiabetes] = useState(false)
   const [pendingAssessment, setPendingAssessment] = useState<
-    "t2dm" | "ibs" | null
+    "t2dm" | "ibs" | "diabetes" | null
   >(null)
   const [isEditing, setIsEditing] = useState(visit.status === "draft")
   const [draft, setDraft] = useState<VisitValues>(() => getVisitValues(visit))
@@ -449,14 +614,26 @@ export function VisitForm({
     }))
   }
 
-  function addAssessment(next: "t2dm" | "ibs") {
+  function updateDiabetesIntake(patch: Partial<DiabetesIntake>) {
+    setDraft((prev) => ({
+      ...prev,
+      diabetesIntake: prev.diabetesIntake
+        ? { ...prev.diabetesIntake, ...patch }
+        : null,
+    }))
+  }
+
+  function addAssessment(next: "t2dm" | "ibs" | "diabetes") {
     const existingHasAnswers =
       (draft.t2dmAssessment && hasT2dmAnswers(draft.t2dmAssessment)) ||
-      (draft.ibsAssessment && hasIbsAnswers(draft.ibsAssessment))
-    if (
-      (next === "t2dm" && draft.ibsAssessment) ||
-      (next === "ibs" && draft.t2dmAssessment)
-    ) {
+      (draft.ibsAssessment && hasIbsAnswers(draft.ibsAssessment)) ||
+      (draft.diabetesIntake &&
+        hasDiabetesIntakeAnswers(draft.diabetesIntake))
+    const hasOtherForm =
+      (next === "t2dm" && (draft.ibsAssessment || draft.diabetesIntake)) ||
+      (next === "ibs" && (draft.t2dmAssessment || draft.diabetesIntake)) ||
+      (next === "diabetes" && (draft.t2dmAssessment || draft.ibsAssessment))
+    if (hasOtherForm) {
       if (existingHasAnswers) {
         setPendingAssessment(next)
       } else {
@@ -464,18 +641,24 @@ export function VisitForm({
       }
       return
     }
+    if (draft.diabetesIntake || draft.t2dmAssessment || draft.ibsAssessment) {
+      return
+    }
     if (next === "t2dm") {
       setDraft((prev) => ({ ...prev, t2dmAssessment: emptyT2dmAssessment() }))
-    } else {
+    } else if (next === "ibs") {
       setDraft((prev) => ({ ...prev, ibsAssessment: emptyIbsAssessment() }))
+    } else {
+      setDraft((prev) => ({ ...prev, diabetesIntake: emptyDiabetesIntake() }))
     }
   }
 
-  function replaceAssessment(next: "t2dm" | "ibs") {
+  function replaceAssessment(next: "t2dm" | "ibs" | "diabetes") {
     setDraft((prev) => ({
       ...prev,
       t2dmAssessment: next === "t2dm" ? emptyT2dmAssessment() : null,
       ibsAssessment: next === "ibs" ? emptyIbsAssessment() : null,
+      diabetesIntake: next === "diabetes" ? emptyDiabetesIntake() : null,
     }))
     setPendingAssessment(null)
   }
@@ -574,6 +757,13 @@ export function VisitForm({
                   <VisitItemsTable
                     title="T2DM assessment"
                     items={t2dmSummary(visit.t2dmAssessment)}
+                  />
+                )}
+              {visit.diabetesIntake &&
+                diabetesIntakeSummary(visit.diabetesIntake).length > 0 && (
+                  <VisitItemsTable
+                    title="Diabetes intake"
+                    items={diabetesIntakeSummary(visit.diabetesIntake)}
                   />
                 )}
               {visit.ibsAssessment &&
@@ -759,10 +949,21 @@ export function VisitForm({
               value=""
               onChange={(event) => {
                 const value = event.currentTarget.value
-                if (value === "t2dm" || value === "ibs") addAssessment(value)
+                if (
+                  value === "t2dm" ||
+                  value === "ibs" ||
+                  value === "diabetes"
+                )
+                  addAssessment(value)
               }}
             >
               <NativeSelectOption value="">Select a form</NativeSelectOption>
+              <NativeSelectOption
+                value="diabetes"
+                disabled={!!draft.diabetesIntake}
+              >
+                Diabetes intake
+              </NativeSelectOption>
               <NativeSelectOption
                 value="t2dm"
                 disabled={!!draft.t2dmAssessment}
@@ -799,6 +1000,24 @@ export function VisitForm({
                   setConfirmRemoveT2dm(true)
                 } else {
                   setDraft((prev) => ({ ...prev, t2dmAssessment: null }))
+                }
+              }}
+            />
+          )}
+          {draft.diabetesIntake && (
+            <DiabetesIntakeForm
+              id={`${visit.id}-diabetes`}
+              value={draft.diabetesIntake}
+              weightKg={draft.weight}
+              onChange={updateDiabetesIntake}
+              onRemove={() => {
+                if (
+                  draft.diabetesIntake &&
+                  hasDiabetesIntakeAnswers(draft.diabetesIntake)
+                ) {
+                  setConfirmRemoveDiabetes(true)
+                } else {
+                  setDraft((prev) => ({ ...prev, diabetesIntake: null }))
                 }
               }}
             />
@@ -854,6 +1073,17 @@ export function VisitForm({
         onConfirm={() => {
           setDraft((prev) => ({ ...prev, t2dmAssessment: null }))
           setConfirmRemoveT2dm(false)
+        }}
+      />
+      <ConfirmDialog
+        open={confirmRemoveDiabetes}
+        onOpenChange={setConfirmRemoveDiabetes}
+        title="Remove diabetes intake?"
+        description="The answers entered in this assessment will be discarded."
+        confirmLabel="Remove assessment"
+        onConfirm={() => {
+          setDraft((prev) => ({ ...prev, diabetesIntake: null }))
+          setConfirmRemoveDiabetes(false)
         }}
       />
       <ConfirmDialog

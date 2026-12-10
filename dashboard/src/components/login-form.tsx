@@ -1,102 +1,127 @@
-import { useState } from "react"
-import { useForm } from "@tanstack/react-form"
+import { useEffect, useState } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { z } from "zod"
+import { normalizePhone } from "@repo/shared/phone"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   Field,
   FieldDescription,
-  FieldError,
   FieldGroup,
   FieldLabel,
-  FieldSeparator,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { loginWithIdentifier } from "@/lib/auth-client"
+import { authClient, getSession } from "@/lib/auth-client"
 import { Logo } from "./Logo"
-
-const identifierSchema = z
-  .string()
-  .trim()
-  .min(3, "Mobile number, email, or PID is required")
-  .refine(
-    (val) => {
-      // If user is entering an email, validate email format
-      if (val.includes("@")) {
-        return z.string().email().safeParse(val).success
-      }
-      // If user is entering numbers, check for valid 10-digit phone
-      const digits = val.replace(/\D/g, "")
-      if (/^\+?\d+$/.test(val)) {
-        return digits.length === 10
-      }
-      // Otherwise username / PID (e.g. PID000001, admin)
-      return val.length >= 3
-    },
-    {
-      message: "Please enter a valid 10-digit mobile, email, or PID",
-    }
-  )
-
-const passwordSchema = z
-  .string()
-  .min(1, "Password is required")
-  .min(8, "Password must be at least 8 characters")
-
-const loginSchema = z.object({
-  identifier: identifierSchema,
-  password: passwordSchema,
-})
-
-export type LoginFormValues = z.infer<typeof loginSchema>
 
 export function LoginForm({
   className,
   ...props
 }: React.ComponentProps<"div">) {
   const navigate = useNavigate()
-  const [serverError, setServerError] = useState<string | null>(null)
+  const [otpPhone, setOtpPhone] = useState("")
+  const [otpCode, setOtpCode] = useState("")
+  const [otpStep, setOtpStep] = useState<"phone" | "code">("phone")
+  const [otpBusy, setOtpBusy] = useState<"send" | "verify" | null>(null)
+  const [otpError, setOtpError] = useState<string | null>(null)
+  const [otpNotice, setOtpNotice] = useState<string | null>(null)
+  const [resendIn, setResendIn] = useState(0)
 
-  const form = useForm({
-    defaultValues: {
-      identifier: "",
-      password: "",
-    },
-    onSubmit: async ({ value }) => {
-      setServerError(null)
+  useEffect(() => {
+    if (resendIn <= 0) return
+    const timer = window.setTimeout(
+      () => setResendIn((current) => Math.max(0, current - 1)),
+      1000
+    )
+    return () => window.clearTimeout(timer)
+  }, [resendIn])
 
-      // Validate entire payload with Zod
-      const parsed = loginSchema.safeParse(value)
-      if (!parsed.success) {
-        setServerError(parsed.error.issues[0]?.message || "Validation failed")
+  function resetOtpNumber() {
+    setOtpStep("phone")
+    setOtpCode("")
+    setOtpNotice(null)
+    setOtpError(null)
+    setResendIn(0)
+  }
+
+  async function handleSendOtp() {
+    const phone = normalizePhone(otpPhone)
+    if (!phone || !/^[6-9]\d{9}$/.test(phone)) {
+      setOtpError("Enter a valid 10-digit mobile number.")
+      return
+    }
+
+    setOtpBusy("send")
+    setOtpError(null)
+    setOtpNotice(null)
+
+    try {
+      const res = await authClient.phoneNumber.sendOtp({
+        phoneNumber: phone,
+      })
+      if (res.error) {
+        setOtpError(
+          res.error.message || "Unable to send the code. Please try again."
+        )
+        return
+      }
+      setOtpPhone(phone)
+      setOtpStep("code")
+      setOtpCode("")
+      setOtpNotice(`A 6-digit code was sent to ${phone}.`)
+      setResendIn(60)
+    } catch (err: unknown) {
+      setOtpError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send the code. Please try again."
+      )
+    } finally {
+      setOtpBusy(null)
+    }
+  }
+
+  async function handleVerifyOtp() {
+    const phone = normalizePhone(otpPhone)
+    const code = otpCode.trim()
+    if (!phone) {
+      setOtpError("Enter a valid 10-digit mobile number.")
+      return
+    }
+    if (!/^\d{6}$/.test(code)) {
+      setOtpError("Enter the 6-digit code from the SMS.")
+      return
+    }
+
+    setOtpBusy("verify")
+    setOtpError(null)
+
+    try {
+      const res = await authClient.phoneNumber.verify({
+        phoneNumber: phone,
+        code,
+      })
+      if (res.error) {
+        setOtpError(
+          res.error.message || "The code is incorrect or has expired."
+        )
         return
       }
 
-      try {
-        const res = await loginWithIdentifier(
-          parsed.data.identifier,
-          parsed.data.password
-        )
-
-        if (res?.error) {
-          setServerError(
-            res.error.message || "Invalid credentials. Please try again."
-          )
-          return
-        }
-
-        navigate({ to: "/" })
-      } catch (err: unknown) {
-        const errorMsg =
-          err instanceof Error
-            ? err.message
-            : "An unexpected error occurred during login."
-        setServerError(errorMsg)
-      }
-    },
-  })
+      const { data: session } = await getSession()
+      navigate({
+        to: session?.user.role === "user" ? "/patient" : "/",
+      })
+    } catch (err: unknown) {
+      setOtpError(
+        err instanceof Error
+          ? err.message
+          : "Unable to verify the code. Please try again."
+      )
+    } finally {
+      setOtpBusy(null)
+    }
+  }
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -107,137 +132,117 @@ export function LoginForm({
             onSubmit={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              form.handleSubmit()
+              if (otpStep === "phone") {
+                void handleSendOtp()
+              } else {
+                void handleVerifyOtp()
+              }
             }}
           >
             <FieldGroup>
               <div className="flex flex-col items-center gap-2 text-center">
-                <h1 className="text-2xl font-bold">Welcome back</h1>
+                <h1 className="text-2xl font-bold">Patient login</h1>
                 <p className="text-sm text-balance text-muted-foreground">
-                  Login to book your account
+                  Enter your mobile number to receive a one-time code.
                 </p>
               </div>
 
-              {serverError && (
+              {otpError && (
                 <div className="rounded-md bg-destructive/15 p-3 text-sm font-medium text-destructive">
-                  {serverError}
+                  {otpError}
+                </div>
+              )}
+              {otpNotice && (
+                <div className="rounded-md bg-muted p-3 text-sm font-medium text-muted-foreground">
+                  {otpNotice}
                 </div>
               )}
 
-              {/* Identifier field: Phone / Email / PID */}
-              <form.Field
-                name="identifier"
-                validators={{
-                  onChange: ({ value }) => {
-                    const result = identifierSchema.safeParse(value)
-                    return result.success
-                      ? undefined
-                      : result.error.issues[0]?.message
-                  },
-                }}
-              >
-                {(field) => {
-                  const hasError =
-                    field.state.meta.isTouched &&
-                    field.state.meta.errors.length > 0
-                  return (
-                    <Field data-invalid={hasError}>
-                      <FieldLabel htmlFor={field.name}>
-                        Mobile / Email / PID
-                      </FieldLabel>
-                      <Input
-                        id={field.name}
-                        name={field.name}
-                        type="text"
-                        placeholder="9123456789 or PID000001 or doc@example.com"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => field.handleChange(e.target.value)}
-                        autoComplete="username"
-                      />
-                      {hasError && (
-                        <FieldError
-                          errors={field.state.meta.errors.map((msg) => ({
-                            message: msg,
-                          }))}
-                        />
-                      )}
-                    </Field>
-                  )
-                }}
-              </form.Field>
+              <Field>
+                <FieldLabel htmlFor="otp-phone">Mobile number</FieldLabel>
+                <Input
+                  id="otp-phone"
+                  name="otp-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  placeholder="9123456789"
+                  value={otpPhone}
+                  onChange={(e) => setOtpPhone(e.target.value)}
+                  disabled={otpStep === "code" || otpBusy !== null}
+                  autoComplete="tel"
+                />
+                <FieldDescription>
+                  We’ll text a 6-digit login code to this number. New patients
+                  are signed up automatically.
+                </FieldDescription>
+              </Field>
 
-              {/* Password field */}
-              <form.Field
-                name="password"
-                validators={{
-                  onChange: ({ value }) => {
-                    const result = passwordSchema.safeParse(value)
-                    return result.success
-                      ? undefined
-                      : result.error.issues[0]?.message
-                  },
-                }}
-              >
-                {(field) => {
-                  const hasError =
-                    field.state.meta.isTouched &&
-                    field.state.meta.errors.length > 0
-                  return (
-                    <Field data-invalid={hasError}>
-                      <div className="flex items-center justify-between">
-                        <FieldLabel htmlFor={field.name}>Password</FieldLabel>
-                        <a
-                          href="#"
-                          className="ml-auto text-xs text-muted-foreground underline-offset-2 hover:underline"
-                        >
-                          Forgot password?
-                        </a>
-                      </div>
-                      <Input
-                        id={field.name}
-                        name={field.name}
-                        type="password"
-                        placeholder="••••••••"
-                        value={field.state.value}
-                        onBlur={field.handleBlur}
-                        onChange={(e) => field.handleChange(e.target.value)}
-                        autoComplete="current-password"
-                      />
-                      {hasError && (
-                        <FieldError
-                          errors={field.state.meta.errors.map((msg) => ({
-                            message: msg,
-                          }))}
-                        />
-                      )}
-                    </Field>
-                  )
-                }}
-              </form.Field>
-
-              {/* Submit Button */}
-              <form.Subscribe
-                selector={(state) => [state.canSubmit, state.isSubmitting]}
-              >
-                {([canSubmit, isSubmitting]) => (
-                  <Field>
-                    <Button
-                      type="submit"
-                      className="w-full"
-                      disabled={!canSubmit || isSubmitting}
+              {otpStep === "code" && (
+                <Field>
+                  <FieldLabel htmlFor="otp-code">6-digit code</FieldLabel>
+                  <Input
+                    id="otp-code"
+                    name="otp-code"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    placeholder="123456"
+                    value={otpCode}
+                    onChange={(e) =>
+                      setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    autoComplete="one-time-code"
+                  />
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      onClick={resetOtpNumber}
+                      disabled={otpBusy !== null}
+                      className="font-medium text-primary hover:underline disabled:opacity-50"
                     >
-                      {isSubmitting ? "Signing in..." : "Login"}
-                    </Button>
-                  </Field>
-                )}
-              </form.Subscribe>
-              <FieldSeparator className="*:data-[slot=field-separator-content]:bg-card">
-                Or
-              </FieldSeparator>
+                      Use a different number
+                    </button>
+                    {resendIn > 0 ? (
+                      <span className="text-muted-foreground">
+                        Resend in {resendIn}s
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleSendOtp()}
+                        disabled={otpBusy !== null}
+                        className="font-medium text-primary hover:underline disabled:opacity-50"
+                      >
+                        Resend code
+                      </button>
+                    )}
+                  </div>
+                </Field>
+              )}
+
+              <Field>
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={
+                    otpBusy !== null ||
+                    (otpStep === "code" && otpCode.length !== 6)
+                  }
+                >
+                  {otpStep === "phone"
+                    ? otpBusy === "send"
+                      ? "Sending OTP..."
+                      : "Send OTP"
+                    : otpBusy === "verify"
+                      ? "Verifying..."
+                      : "Verify & sign in"}
+                </Button>
+              </Field>
+
               <FieldDescription className="text-center">
-                Don't have an account?{" "}
-                <Link to="/signup">Create an account</Link>
+                Clinic staff?{" "}
+                <Link to="/staff/login">Sign in with staff credentials</Link>
               </FieldDescription>
             </FieldGroup>
           </form>

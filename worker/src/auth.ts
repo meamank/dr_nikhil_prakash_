@@ -2,7 +2,9 @@ import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { bearer, phoneNumber, username } from "better-auth/plugins"
 import { drizzle } from "drizzle-orm/d1"
+import { eq } from "drizzle-orm"
 import * as schema from "./db/schema"
+import { sendSmsOtp } from "./sms"
 
 export type Env = {
   DB: D1Database
@@ -21,6 +23,21 @@ export type Env = {
   WHATSAPP_API_VERSION?: string
   WHATSAPP_WEBHOOK_VERIFY_TOKEN?: string
   META_APP_SECRET?: string
+  /**
+   * APITxT OTP SMS API key (Dashboard → API Keys).
+   * Set with `wrangler secret put APITXT_AUTH_KEY`.
+   */
+  APITXT_AUTH_KEY?: string
+  /**
+   * Optional APITxT SMS template ID. When omitted, the dashboard's default
+   * SMS OTP template is used.
+   */
+  APITXT_TEMPLATE_ID?: string
+  /**
+   * Local development only: log the OTP to the Wrangler console instead of
+   * sending an SMS. Never enable this in production.
+   */
+  APITXT_DEV_LOG_OTP?: string
   /**
    * Public URL of the API in production, e.g. "https://api.drnikhilprakash.com".
    * Set in wrangler.toml [vars]; overridden in dev via .dev.vars.
@@ -109,14 +126,28 @@ export function createAuth(env: Env) {
       // Existing browser session cookies continue to work.
       bearer({ requireSignature: true }),
       phoneNumber({
-        // Stub — wire WhatsApp OTP here later
-        sendOTP: async ({ phoneNumber, code }) => {
-          console.log(` ${phoneNumber} → ${code}`)
+        otpLength: 6,
+        expiresIn: 300,
+        allowedAttempts: 5,
+        phoneNumberValidator: (value) => /^[6-9]\d{9}$/.test(value),
+        sendOTP: async ({ phoneNumber: phone, code }) => {
+          try {
+            await sendSmsOtp(env, phone, code)
+          } catch (error) {
+            // A failed delivery should not block an immediate retry.
+            await db
+              .delete(schema.verification)
+              .where(eq(schema.verification.identifier, phone))
+              .catch(() => undefined)
+            throw error
+          }
         },
 
         signUpOnVerification: {
           getTempEmail: (phoneNumber) =>
             `${phoneNumber.replace(/\D/g, "")}@phone.local`,
+          getTempName: (phoneNumber) =>
+            `Patient ${phoneNumber.replace(/\D/g, "").slice(-4)}`,
         },
       }),
 
