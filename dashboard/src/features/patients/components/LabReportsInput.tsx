@@ -20,6 +20,24 @@ export type LabReport = {
   reportDate: string
 }
 
+// One-shot entry for the common diabetes panel: fill several results against
+// a single shared date instead of adding reports one by one.
+const QUICK_PANEL_TESTS = [
+  "HbA1c",
+  "Fasting glucose",
+  "PP glucose",
+  "Serum creatinine",
+  "eGFR",
+  "Urine ACR",
+  "LDL cholesterol",
+  "HDL cholesterol",
+  "Triglycerides",
+  "Haemoglobin",
+  "Platelet count",
+  "TSH",
+  "Vitamin B12",
+] as const
+
 const normalize = (value: string) => value.trim().replace(/\s+/g, " ")
 const keyFor = (value: string) => normalize(value).toLowerCase()
 
@@ -45,6 +63,9 @@ export function LabReportsInput({
   const [test, setTest] = useState("")
   const [result, setResult] = useState("")
   const [reportDate, setReportDate] = useState(todayISTDate())
+  const [panelOpen, setPanelOpen] = useState(false)
+  const [panelDate, setPanelDate] = useState(todayISTDate())
+  const [panelValues, setPanelValues] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const {
     options,
@@ -122,6 +143,29 @@ export function LabReportsInput({
     setResult("")
     setError(null)
     requestAnimationFrame(() => testRef.current?.focus())
+  }
+
+  const filledPanelCount = QUICK_PANEL_TESTS.filter((panelTest) =>
+    normalize(panelValues[panelTest] ?? "")
+  ).length
+
+  function addPanelRows() {
+    const rows = QUICK_PANEL_TESTS.flatMap((panelTest) => {
+      const cleanResult = normalize(panelValues[panelTest] ?? "")
+      return cleanResult
+        ? [
+            {
+              test: panelTest,
+              result: cleanResult,
+              reportDate: panelDate || todayISTDate(),
+            },
+          ]
+        : []
+    })
+    if (rows.length === 0) return
+    onChange([...value, ...rows])
+    setPanelValues({})
+    setError(null)
   }
 
   return (
@@ -213,6 +257,65 @@ export function LabReportsInput({
             Add
           </Button>
         </div>
+      </div>
+      <div className="rounded-lg border p-2">
+        <button
+          type="button"
+          className="text-xs font-medium text-primary hover:underline hover:underline-offset-4"
+          onClick={() => setPanelOpen((open) => !open)}
+          aria-expanded={panelOpen}
+        >
+          {panelOpen
+            ? "Hide quick panel"
+            : "Quick panel: enter common tests together"}
+        </button>
+        {panelOpen && (
+          <div className="mt-2 grid gap-2">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {QUICK_PANEL_TESTS.map((panelTest) => (
+                <div key={panelTest} className="flex items-center gap-2">
+                  <Label
+                    htmlFor={`${id}-panel-${panelTest}`}
+                    className="w-32 shrink-0 text-xs font-normal"
+                  >
+                    {panelTest}
+                  </Label>
+                  <Input
+                    id={`${id}-panel-${panelTest}`}
+                    value={panelValues[panelTest] ?? ""}
+                    onChange={(event) =>
+                      setPanelValues((prev) => ({
+                        ...prev,
+                        [panelTest]: formatClinicalText(event.target.value),
+                      }))
+                    }
+                    placeholder="Result"
+                    className="min-w-0 flex-1"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="date"
+                value={panelDate}
+                onChange={(event) => setPanelDate(event.target.value)}
+                aria-label="Quick panel report date"
+                className="w-auto"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addPanelRows}
+                disabled={filledPanelCount === 0}
+              >
+                Add {filledPanelCount > 0 ? `${filledPanelCount} ` : ""}to
+                visit
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
       {value.length > 0 && (
         <div className="flex flex-wrap gap-2">

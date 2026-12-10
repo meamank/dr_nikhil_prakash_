@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { apiPost } from "@/lib/api"
+import { apiGet, apiPost } from "@/lib/api"
 import {
   AppointmentDetailsFields,
   type AppointmentDetails,
@@ -17,6 +17,15 @@ import { Route } from "@/routes/_authenticated/appointments/add"
 function todayIST(): string {
   const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000)
   return ist.toISOString().slice(0, 10)
+}
+
+type PatientHit = {
+  pid: string
+  fullName: string
+  mobile: string
+  address: string | null
+  ageYears: number | null
+  gender: string | null
 }
 
 export default function AddAppointmentPage() {
@@ -34,6 +43,10 @@ export default function AddAppointmentPage() {
   const [paymentMode, setPaymentMode] = useState<"cash" | "upi">("cash")
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [lookupLoading, setLookupLoading] = useState(false)
+  const [lookupError, setLookupError] = useState<string | null>(null)
+  const [lookupResults, setLookupResults] = useState<PatientHit[] | null>(null)
+  const startAfterBook = useRef(false)
 
   const details: AppointmentDetails = {
     name,
@@ -74,8 +87,35 @@ export default function AddAppointmentPage() {
     }
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
+  async function findReturningPatient() {
+    const query = mobile.trim() || name.trim()
+    if (!query) return
+    setLookupLoading(true)
+    setLookupError(null)
+    try {
+      const params = new URLSearchParams({ q: query, limit: "5" })
+      const data = await apiGet<{ patients?: PatientHit[] }>(
+        `/api/patients?${params}`
+      )
+      setLookupResults(data.patients ?? [])
+    } catch (e) {
+      setLookupError(e instanceof Error ? e.message : "Search failed")
+    } finally {
+      setLookupLoading(false)
+    }
+  }
+
+  function fillFromPatient(hit: PatientHit) {
+    setName(hit.fullName)
+    setAddress(hit.address ?? "")
+    setAge(hit.ageYears != null ? String(hit.ageYears) : "")
+    setGender(hit.gender ?? "")
+    if (!mobile.trim()) setMobile(hit.mobile)
+    setLookupResults(null)
+    toast.success(`Details filled from ${hit.pid}`)
+  }
+
+  async function doSubmit(andStartVisit: boolean) {
     setSaving(true)
     setError(null)
     try {
@@ -91,11 +131,13 @@ export default function AddAppointmentPage() {
           date,
         }
       )
+      let pid: string | null = null
       if (status === "paid" || status === "foc") {
         const payment = await apiPost<{ pid: string }>(
           `/api/booking/appointments/${encodeURIComponent(appointment.appointmentId)}/mark-paid`,
           status === "foc" ? { paymentStatus: "foc" } : { paymentMode }
         )
+        pid = payment.pid
         toast.success(
           status === "foc"
             ? `FOC appointment added and ${payment.pid} issued`
@@ -110,10 +152,18 @@ export default function AddAppointmentPage() {
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["reports"] }),
       ])
-      navigate({
-        to: "/appointments",
-        search: { clinic, date },
-      })
+      if (andStartVisit && pid) {
+        navigate({
+          to: "/patients/$patientId",
+          params: { patientId: pid },
+          search: { newVisit: 1 },
+        })
+      } else {
+        navigate({
+          to: "/appointments",
+          search: { clinic, date },
+        })
+      }
     } catch (e) {
       const message =
         e instanceof Error ? e.message : "Failed to add appointment"
@@ -122,6 +172,13 @@ export default function AddAppointmentPage() {
     } finally {
       setSaving(false)
     }
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault()
+    const andStartVisit = startAfterBook.current
+    startAfterBook.current = false
+    await doSubmit(andStartVisit)
   }
 
   return (
@@ -156,6 +213,69 @@ export default function AddAppointmentPage() {
               onChange={updateDetails}
               autoFocus
             />
+            <div className="rounded-lg border p-3 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Returning patient?</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void findReturningPatient()}
+                  disabled={
+                    lookupLoading || (!mobile.trim() && !name.trim())
+                  }
+                >
+                  {lookupLoading
+                    ? "Searching…"
+                    : "Find by mobile / name"}
+                </Button>
+              </div>
+              {lookupError && (
+                <p role="alert" className="mt-2 text-xs text-destructive">
+                  {lookupError}
+                </p>
+              )}
+              {lookupResults && (
+                <div className="mt-2">
+                  {lookupResults.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      No matches — continue as a new patient.
+                    </p>
+                  ) : (
+                    <ul className="divide-y rounded-md border">
+                      {lookupResults.map((hit) => (
+                        <li
+                          key={hit.pid}
+                          className="flex items-center gap-3 px-3 py-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium">
+                              {hit.fullName}{" "}
+                              <span className="font-mono text-xs text-muted-foreground">
+                                {hit.pid}
+                              </span>
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {hit.mobile}
+                              {hit.ageYears != null && ` · ${hit.ageYears}y`}
+                              {hit.gender && ` · ${hit.gender}`}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => fillFromPatient(hit)}
+                          >
+                            Use
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="flex flex-col gap-2 md:col-span-2">
               <Label htmlFor="add-appointment-status">Status</Label>
               <NativeSelect
@@ -207,6 +327,18 @@ export default function AddAppointmentPage() {
                   Cancel
                 </Link>
               </Button>
+              {status !== "not_paid" && (
+                <Button
+                  type="submit"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => {
+                    startAfterBook.current = true
+                  }}
+                >
+                  {saving ? "Booking…" : "Book & start visit"}
+                </Button>
+              )}
               <Button type="submit" disabled={saving}>
                 {saving ? "Booking…" : "Book appointment"}
               </Button>

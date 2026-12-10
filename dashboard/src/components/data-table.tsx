@@ -130,6 +130,7 @@ export function DataTable({
   statusChangingId,
   onEdit,
   onDelete,
+  onLinkPid,
   pagination: controlledPagination,
   onPaginationChange: onControlledPaginationChange,
 }: {
@@ -140,6 +141,7 @@ export function DataTable({
   statusChangingId?: string | null
   onEdit?: (row: AppointmentRow) => void
   onDelete?: (row: AppointmentRow) => void
+  onLinkPid?: (row: AppointmentRow) => void
   pagination?: { pageIndex: number; pageSize: number }
   onPaginationChange?: React.Dispatch<
     React.SetStateAction<{ pageIndex: number; pageSize: number }>
@@ -234,6 +236,17 @@ export function DataTable({
           header: () => <div className="text-right">Action</div>,
           cell: ({ row }) => (
             <div className="flex justify-end gap-2">
+              {row.original.patientPid && (
+                <Button size="sm" asChild>
+                  <Link
+                    to="/patients/$patientId"
+                    params={{ patientId: row.original.patientPid }}
+                    search={{ newVisit: 1 }}
+                  >
+                    Start visit
+                  </Link>
+                </Button>
+              )}
               {onEdit && (
                 <Button
                   size="sm"
@@ -241,6 +254,15 @@ export function DataTable({
                   onClick={() => onEdit(row.original)}
                 >
                   Edit
+                </Button>
+              )}
+              {onLinkPid && !row.original.patientPid && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onLinkPid(row.original)}
+                >
+                  Link PID
                 </Button>
               )}
               {onMarkPaid &&
@@ -268,7 +290,7 @@ export function DataTable({
           ),
         }),
       ]),
-    [onMarkPaid, payingId, onEdit]
+    [onMarkPaid, payingId, onEdit, onLinkPid]
   )
 
   const [columnVisibility, setColumnVisibility] =
@@ -394,6 +416,34 @@ export function DataTable({
                 >
                   <div className="overflow-hidden">
                     <div className="mt-2 space-y-2 border-t py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Consult
+                        </span>
+                        <div className="flex gap-2">
+                          {appointment.patientPid ? (
+                            <Button size="sm" asChild>
+                              <Link
+                                to="/patients/$patientId"
+                                params={{ patientId: appointment.patientPid }}
+                                search={{ newVisit: 1 }}
+                              >
+                                Start visit
+                              </Link>
+                            </Button>
+                          ) : (
+                            onLinkPid && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onLinkPid(appointment)}
+                              >
+                                Link PID
+                              </Button>
+                            )
+                          )}
+                        </div>
+                      </div>
                       {onMarkPaid &&
                         !appointment.patientPid &&
                         appointment.status === "not_paid" && (

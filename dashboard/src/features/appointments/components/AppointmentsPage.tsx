@@ -14,6 +14,7 @@ import {
   EditAppointmentSheet,
   type AppointmentPatch,
 } from "./edit-appointment-sheet"
+import { LinkPidDialog } from "./link-pid-dialog"
 import { useAppointmentsHeader } from "../appointments-header-context"
 import { Route } from "@/routes/_authenticated/appointments/index"
 import {
@@ -55,6 +56,7 @@ export default function AppointmentsPage() {
   } = searchParams
   const [refreshing, setRefreshing] = useState(false)
   const [editing, setEditing] = useState<AppointmentRow | null>(null)
+  const [linking, setLinking] = useState<AppointmentRow | null>(null)
   const [pendingDelete, setPendingDelete] = useState<AppointmentRow | null>(
     null
   )
@@ -310,6 +312,7 @@ export default function AppointmentsPage() {
           }
           onEdit={setEditing}
           onDelete={setPendingDelete}
+          onLinkPid={setLinking}
           pagination={{ pageIndex: page, pageSize }}
           onPaginationChange={changePagination}
         />
@@ -332,6 +335,15 @@ export default function AppointmentsPage() {
         saving={saveEditMutation.isPending}
         deleting={deleteAppointmentMutation.isPending}
         mode="edit"
+      />
+      <LinkPidDialog
+        appointment={linking}
+        open={linking !== null}
+        onOpenChange={(open) => !open && setLinking(null)}
+        onLinked={() => {
+          setLinking(null)
+          void invalidateAppointmentData()
+        }}
       />
       <ConfirmDialog
         open={pendingDelete !== null}

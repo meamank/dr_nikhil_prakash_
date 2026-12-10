@@ -40,11 +40,15 @@ type MedicineSuggestion = {
 export function MedicinesInput({
   id,
   value,
+  repeatSource,
   onChange,
   onPendingChange,
 }: {
   id: string
   value: Medicine[]
+  // Medicines from the patient's last saved visit. Offered as a one-tap
+  // repeat when the current list is empty (follow-ups).
+  repeatSource?: Medicine[] | null
   onChange: (value: Medicine[]) => void
   onPendingChange: (pending: boolean) => void
 }) {
@@ -185,6 +189,21 @@ export function MedicinesInput({
           </span>
         )}
       </div>
+      {repeatSource && repeatSource.length > 0 && value.length === 0 && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onChange(repeatSource.map((medicine) => ({ ...medicine })))
+            }
+          >
+            Repeat last prescription ({repeatSource.length} medicine
+            {repeatSource.length === 1 ? "" : "s"})
+          </Button>
+        </div>
+      )}
       <div className="grid gap-2 sm:grid-cols-3">
         <UiCombobox
           autoHighlight

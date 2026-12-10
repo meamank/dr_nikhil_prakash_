@@ -1,5 +1,6 @@
 import { formatClinicalText } from "@repo/shared"
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
+import { Check } from "lucide-react"
 import { Combobox } from "@/components/Combobox"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Button } from "@/components/ui/button"
@@ -13,6 +14,7 @@ import {
 } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Table,
   TableBody,
@@ -572,12 +574,54 @@ function hasDiabetesIntakeAnswers(value: DiabetesIntake): boolean {
   )
 }
 
+function VisitSection({
+  id,
+  step,
+  title,
+  done,
+  children,
+}: {
+  id: string
+  step: string
+  title: string
+  done: boolean
+  children: ReactNode
+}) {
+  return (
+    <section
+      id={id}
+      aria-label={`${step}. ${title}`}
+      className="grid scroll-mt-24 gap-3 rounded-lg border p-3 sm:p-4"
+    >
+      <div className="flex items-center gap-2">
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold tabular-nums">
+          {step}
+        </span>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {done && (
+          <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <Check className="size-3.5 text-green-600" />
+            Filled
+          </span>
+        )}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">{children}</div>
+    </section>
+  )
+}
+
 export function VisitForm({
   visit,
+  lastSavedVisit,
+  prefilledFrom,
   onSave,
   onCancel,
 }: {
   visit: VisitData
+  // Most recent saved visit: powers "repeat last prescription".
+  lastSavedVisit?: VisitData | null
+  // Label of the visit this draft was pre-filled from, if any.
+  prefilledFrom?: string
   onSave: (values: VisitValues) => void | Promise<void>
   onCancel: () => void
 }) {
@@ -706,6 +750,53 @@ export function VisitForm({
     setIsEditing(false)
   }
 
+  const hasAssessmentAnswers = Boolean(
+    (draft.t2dmAssessment && hasT2dmAnswers(draft.t2dmAssessment)) ||
+      (draft.ibsAssessment && hasIbsAnswers(draft.ibsAssessment)) ||
+      (draft.diabetesIntake && hasDiabetesIntakeAnswers(draft.diabetesIntake))
+  )
+  const formSections = [
+    {
+      id: `${visit.id}-sec-vitals`,
+      step: "1",
+      title: "Vitals",
+      done: !!(draft.weight.trim() || draft.bloodPressure.trim()),
+    },
+    {
+      id: `${visit.id}-sec-complaints`,
+      step: "2",
+      title: "Complaints & history",
+      done:
+        draft.chiefComplaint.length > 0 ||
+        draft.previousMedicalHistory.length > 0 ||
+        draft.diagnosis.length > 0,
+    },
+    {
+      id: `${visit.id}-sec-labs`,
+      step: "3",
+      title: "Lab reports",
+      done: draft.labReports.length > 0,
+    },
+    {
+      id: `${visit.id}-sec-meds`,
+      step: "4",
+      title: "Medicines",
+      done: draft.medicinesPrescribed.length > 0,
+    },
+    {
+      id: `${visit.id}-sec-assessment`,
+      step: "5",
+      title: "Assessment",
+      done: hasAssessmentAnswers,
+    },
+    {
+      id: `${visit.id}-sec-notes`,
+      step: "6",
+      title: "Notes",
+      done: draft.remarks.trim().length > 0,
+    },
+  ]
+
   if (!isEditing) {
     return (
       <div className="grid gap-4">
@@ -792,7 +883,38 @@ export function VisitForm({
   return (
     <Card>
       <CardContent>
-        <div className="grid gap-4 sm:grid-cols-3">
+        {prefilledFrom && visit.status === "draft" && (
+          <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-100">
+            Pre-filled from the {prefilledFrom} visit — review each section
+            and save. Lab reports start blank because reports belong to their
+            own date.
+          </p>
+        )}
+        <nav
+          aria-label="Visit sections"
+          className="sticky top-2 z-10 mb-4 flex flex-wrap gap-1.5 rounded-lg border bg-background/95 p-2 backdrop-blur"
+        >
+          {formSections.map((section) => (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <span className="grid size-5 place-items-center rounded-full bg-muted text-[11px] font-semibold tabular-nums">
+                {section.step}
+              </span>
+              {section.title}
+              {section.done && <Check className="size-3.5 text-green-600" />}
+            </a>
+          ))}
+        </nav>
+        <div className="grid gap-4">
+          <VisitSection
+            id={`${visit.id}-sec-vitals`}
+            step="1"
+            title="Vitals"
+            done={!!(draft.weight.trim() || draft.bloodPressure.trim())}
+          >
           <div className="grid gap-2">
             <Label htmlFor={`${visit.id}-date`}>Visit date</Label>
             <Input
@@ -890,6 +1012,17 @@ export function VisitForm({
               />
             </div>
           )}
+          </VisitSection>
+          <VisitSection
+            id={`${visit.id}-sec-complaints`}
+            step="2"
+            title="Complaints & history"
+            done={
+              draft.chiefComplaint.length > 0 ||
+              draft.previousMedicalHistory.length > 0 ||
+              draft.diagnosis.length > 0
+            }
+          >
           {clinicalOptionFields.map(
             ({ key, label, endpoint, placeholder, optionsKey, optionKey }) => (
               <div key={key} className="grid gap-2">
@@ -909,6 +1042,13 @@ export function VisitForm({
               </div>
             )
           )}
+          </VisitSection>
+          <VisitSection
+            id={`${visit.id}-sec-labs`}
+            step="3"
+            title="Lab reports"
+            done={draft.labReports.length > 0}
+          >
           <LabReportsInput
             id={`${visit.id}-lab-reports`}
             value={draft.labReports}
@@ -917,14 +1057,29 @@ export function VisitForm({
             }
             onPendingChange={handlePendingChange}
           />
+          </VisitSection>
+          <VisitSection
+            id={`${visit.id}-sec-meds`}
+            step="4"
+            title="Medicines"
+            done={draft.medicinesPrescribed.length > 0}
+          >
           <MedicinesInput
             id={`${visit.id}-medicines`}
             value={draft.medicinesPrescribed}
+            repeatSource={lastSavedVisit?.medicinesPrescribed ?? null}
             onChange={(medicinesPrescribed) =>
               setDraft((prev) => ({ ...prev, medicinesPrescribed }))
             }
             onPendingChange={handlePendingChange}
           />
+          </VisitSection>
+          <VisitSection
+            id={`${visit.id}-sec-assessment`}
+            step="5"
+            title="Assessment"
+            done={hasAssessmentAnswers}
+          >
           <div className="grid gap-2">
             <Combobox
               id={`${visit.id}-diagnosis`}
@@ -975,18 +1130,6 @@ export function VisitForm({
               </NativeSelectOption>
             </NativeSelect>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor={`${visit.id}-remarks`}>Remarks</Label>
-            <Input
-              id={`${visit.id}-remarks`}
-              placeholder="Add a brief remark"
-              value={draft.remarks}
-              onChange={(event) => {
-                const remarks = formatClinicalInput(event.currentTarget)
-                setDraft((prev) => ({ ...prev, remarks }))
-              }}
-            />
-          </div>
           {draft.t2dmAssessment && (
             <T2dmAssessmentForm
               id={`${visit.id}-t2dm`}
@@ -1036,6 +1179,27 @@ export function VisitForm({
               }}
             />
           )}
+          </VisitSection>
+          <VisitSection
+            id={`${visit.id}-sec-notes`}
+            step="6"
+            title="Notes"
+            done={draft.remarks.trim().length > 0}
+          >
+          <div className="grid gap-2 sm:col-span-3">
+            <Label htmlFor={`${visit.id}-remarks`}>Remarks</Label>
+            <Textarea
+              id={`${visit.id}-remarks`}
+              rows={3}
+              placeholder="Add clinical notes for this visit"
+              value={draft.remarks}
+              onChange={(event) => {
+                const remarks = formatClinicalInput(event.currentTarget)
+                setDraft((prev) => ({ ...prev, remarks }))
+              }}
+            />
+          </div>
+          </VisitSection>
         </div>
         {saveError && (
           <p role="alert" className="mt-4 text-sm text-destructive">

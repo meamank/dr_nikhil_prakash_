@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   useMutation,
   useQuery,
@@ -68,19 +68,89 @@ function visitQueryKey(pid: string) {
   return ["patient", pid, "visits"] as const
 }
 
+const draftStorageKey = (pid: string) => `visit-drafts:v1:${pid}`
+
+function loadStoredDrafts(pid: string): {
+  drafts: VisitData[]
+  carry: Record<string, string>
+} {
+  try {
+    const raw = localStorage.getItem(draftStorageKey(pid))
+    if (!raw) return { drafts: [], carry: {} }
+    const parsed = JSON.parse(raw) as {
+      drafts?: VisitData[]
+      carry?: Record<string, string>
+    }
+    if (!Array.isArray(parsed.drafts)) return { drafts: [], carry: {} }
+    return {
+      drafts: parsed.drafts.filter((draft) => draft?.status === "draft"),
+      carry: parsed.carry ?? {},
+    }
+  } catch {
+    return { drafts: [], carry: {} }
+  }
+}
+
+// A new visit starts as a copy of the most recent saved visit so follow-ups
+// need review instead of re-typing. Lab reports are dated records and are
+// intentionally not copied; remarks are encounter-specific and start blank.
+function buildPrefilledDraft(
+  last: VisitData | undefined,
+  today: string,
+  id: string
+): VisitData {
+  return {
+    id,
+    label: formatVisitLabel(today),
+    visitDate: today,
+    bloodPressure: last?.bloodPressure ?? "",
+    weight: last?.weight ?? "",
+    chestHeartSound: last?.chestHeartSound ?? "Normal",
+    otherChestHeartSound: last?.otherChestHeartSound ?? "",
+    chiefComplaint: [...(last?.chiefComplaint ?? [])],
+    previousMedicalHistory: [...(last?.previousMedicalHistory ?? [])],
+    diagnosis: [...(last?.diagnosis ?? [])],
+    labReports: [],
+    medicinesPrescribed: (last?.medicinesPrescribed ?? []).map((medicine) => ({
+      ...medicine,
+    })),
+    remarks: "",
+    t2dmAssessment: last?.t2dmAssessment ? { ...last.t2dmAssessment } : null,
+    ibsAssessment: last?.ibsAssessment ? { ...last.ibsAssessment } : null,
+    diabetesIntake: last?.diabetesIntake
+      ? {
+          ...last.diabetesIntake,
+          primaryReasons: [...last.diabetesIntake.primaryReasons],
+          conditions: [...last.diabetesIntake.conditions],
+          barriers: [...last.diabetesIntake.barriers],
+        }
+      : null,
+    status: "draft",
+  }
+}
+
 export function VisitTabs({
   patient,
   onAddVisit,
+  autoStartNewVisit,
 }: {
   patient: PatientTabInfo
   // Kept optional for backwards-compat: backend appointments are NOT
   // auto-rendered as tabs — the profile starts with Overview only.
   visits?: VisitTabItem[]
   onAddVisit?: () => void
+  // ?newVisit=1 (queue "Start visit") opens a pre-filled draft automatically.
+  autoStartNewVisit?: boolean
 }) {
   const queryClient = useQueryClient()
-  const [draftVisits, setDraftVisits] = useState<VisitData[]>([])
+  const [draftVisits, setDraftVisits] = useState<VisitData[]>(
+    () => loadStoredDrafts(patient.pid).drafts
+  )
+  const [carryInfo, setCarryInfo] = useState<Record<string, string>>(
+    () => loadStoredDrafts(patient.pid).carry
+  )
   const [active, setActive] = useState("overview")
+  const autoStartConsumed = useRef(false)
   const key = visitQueryKey(patient.pid)
   const visitsQuery = useQuery({
     queryKey: key,
@@ -99,10 +169,30 @@ export function VisitTabs({
 
   useEffect(() => {
     // A route-param change starts a distinct patient's tab workspace.
+    const stored = loadStoredDrafts(patient.pid)
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDraftVisits([])
+    setDraftVisits(stored.drafts)
+    setCarryInfo(stored.carry)
     setActive("overview")
+    autoStartConsumed.current = false
   }, [patient.pid])
+
+  // Drafts autosave locally so a reload or accidental navigation never loses
+  // entered work. Entries are removed as drafts are saved or discarded.
+  useEffect(() => {
+    try {
+      if (draftVisits.length === 0) {
+        localStorage.removeItem(draftStorageKey(patient.pid))
+      } else {
+        localStorage.setItem(
+          draftStorageKey(patient.pid),
+          JSON.stringify({ drafts: draftVisits, carry: carryInfo })
+        )
+      }
+    } catch {
+      // Quota or private mode — drafts stay in memory for this session.
+    }
+  }, [draftVisits, carryInfo, patient.pid])
 
   const saveVisitMutation = useMutation({
     mutationFn: async ({ id, values }: { id: string; values: VisitValues }) => {
@@ -127,6 +217,12 @@ export function VisitTabs({
         )
       })
       setDraftVisits((current) => current.filter((visit) => visit.id !== id))
+      setCarryInfo((current) => {
+        if (!(id in current)) return current
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
       setActive((current) => (current === id ? savedVisit.id : current))
       void queryClient.invalidateQueries({ queryKey: key })
     },
@@ -136,28 +232,11 @@ export function VisitTabs({
     onAddVisit?.()
     const today = todayISTDate()
     const id = `new-visit-${Date.now()}`
-    setDraftVisits((prev) => [
-      ...prev,
-      {
-        id,
-        label: formatVisitLabel(today),
-        visitDate: today,
-        bloodPressure: "",
-        weight: "",
-        chestHeartSound: "Normal",
-        otherChestHeartSound: "",
-        chiefComplaint: [],
-        previousMedicalHistory: [],
-        diagnosis: [],
-        labReports: [],
-        medicinesPrescribed: [],
-        remarks: "",
-        t2dmAssessment: null,
-        ibsAssessment: null,
-        diabetesIntake: null,
-        status: "draft",
-      },
-    ])
+    const lastSaved = savedVisits[0]
+    setDraftVisits((prev) => [...prev, buildPrefilledDraft(lastSaved, today, id)])
+    if (lastSaved) {
+      setCarryInfo((prev) => ({ ...prev, [id]: lastSaved.label }))
+    }
     setActive(id)
   }
 
@@ -171,12 +250,34 @@ export function VisitTabs({
   function handleCancelVisit(id: string) {
     const remaining = visitsState.filter((d) => d.id !== id)
     setDraftVisits((current) => current.filter((visit) => visit.id !== id))
+    setCarryInfo((current) => {
+      if (!(id in current)) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    })
     if (active === id) {
       setActive(
         remaining.length ? remaining[remaining.length - 1].id : "overview"
       )
     }
   }
+
+  // Queue "Start visit" (?newVisit=1): open one pre-filled draft once visits
+  // have loaded. Guarded so cancelling the draft doesn't re-trigger it.
+  useEffect(() => {
+    if (
+      !autoStartNewVisit ||
+      autoStartConsumed.current ||
+      visitsQuery.isLoading ||
+      draftVisits.length > 0
+    ) {
+      return
+    }
+    autoStartConsumed.current = true
+    handleAddVisit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStartNewVisit, visitsQuery.isLoading, draftVisits.length])
 
   return (
     <Tabs value={active} onValueChange={setActive} className="w-full">
@@ -224,6 +325,8 @@ export function VisitTabs({
         <TabsContent key={d.id} value={d.id}>
           <VisitForm
             visit={d}
+            lastSavedVisit={savedVisits[0] ?? null}
+            prefilledFrom={carryInfo[d.id]}
             onSave={(values) => handleSaveVisit(d.id, values)}
             onCancel={() => handleCancelVisit(d.id)}
           />
