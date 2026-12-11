@@ -745,14 +745,35 @@ function DiseaseAssessmentsTable({
                   <div className="grid gap-0.5">
                     <p className="text-xs font-semibold">{row.type}</p>
                     <ul className="grid gap-0.5">
-                      {row.items.map((item, index) => (
-                        <li
-                          key={`${row.visitId}-${row.type}-${index}`}
-                          className="text-xs wrap-break-word"
-                        >
-                          · {formatClinicalText(item)}
-                        </li>
-                      ))}
+                      {row.items.map((item, index) => {
+                        const colonIndex = item.indexOf(":")
+                        const question =
+                          colonIndex > 0
+                            ? item.slice(0, colonIndex).trim()
+                            : ""
+                        const answer =
+                          colonIndex > 0
+                            ? item.slice(colonIndex + 1).trim()
+                            : item
+                        return (
+                          <li
+                            key={`${row.visitId}-${row.type}-${index}`}
+                            className="text-xs wrap-break-word"
+                          >
+                            ·{" "}
+                            {question ? (
+                              <>
+                                <strong>
+                                  {formatClinicalText(question)}:
+                                </strong>{" "}
+                                <em>{formatClinicalText(answer)}</em>
+                              </>
+                            ) : (
+                              <em>{formatClinicalText(item)}</em>
+                            )}
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
                 ) : (
