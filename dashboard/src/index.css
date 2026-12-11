@@ -730,9 +730,11 @@
 
   .patient-overview-medicines {
     width: 100%;
-    margin-top: 3mm;
-    border-left: 0 !important;
-    padding-left: 0 !important;
+    margin-top: 0 !important;
+    border-left: 1px solid #111 !important;
+    padding-left: 3mm !important;
+    break-before: column !important;
+    -webkit-column-break-before: always !important;
     break-inside: avoid-column !important;
     page-break-inside: avoid !important;
     -webkit-column-break-inside: avoid;

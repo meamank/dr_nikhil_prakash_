@@ -694,7 +694,13 @@ function TrendCard({ trend }: { trend: Trend }) {
   )
 }
 
-function DiseaseAssessmentsTable({ visits }: { visits: VisitData[] }) {
+function DiseaseAssessmentsTable({
+  visits,
+  stacked,
+}: {
+  visits: VisitData[]
+  stacked?: boolean
+}) {
   const rows = visits.flatMap((visit) => {
     const assessments: Array<{ type: string; items: string[] }> = []
     if (visit.t2dmAssessment) {
@@ -735,8 +741,26 @@ function DiseaseAssessmentsTable({ visits }: { visits: VisitData[] }) {
                 {displayDate(row.visitDate)}
               </TableCell>
               <TableCell className="text-xs wrap-break-word whitespace-normal">
-                <strong>{row.type}:</strong>{" "}
-                {row.items.map(formatClinicalText).join(" · ")}
+                {stacked ? (
+                  <div className="grid gap-0.5">
+                    <p className="text-xs font-semibold">{row.type}</p>
+                    <ul className="grid gap-0.5">
+                      {row.items.map((item, index) => (
+                        <li
+                          key={`${row.visitId}-${row.type}-${index}`}
+                          className="text-xs wrap-break-word"
+                        >
+                          · {formatClinicalText(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <>
+                    <strong>{row.type}:</strong>{" "}
+                    {row.items.map(formatClinicalText).join(" · ")}
+                  </>
+                )}
               </TableCell>
             </TableRow>
           ))}
@@ -750,11 +774,13 @@ function ClinicalOverviewCard({
   visits,
   className,
   showAssessments = false,
+  stackedAssessments = false,
   latestVisitHistoryAndComplaints = false,
 }: {
   visits: VisitData[]
   className: string
   showAssessments?: boolean
+  stackedAssessments?: boolean
   latestVisitHistoryAndComplaints?: boolean
 }) {
   const historyAndComplaintVisits = latestVisitHistoryAndComplaints
@@ -776,7 +802,12 @@ function ClinicalOverviewCard({
           <TestReportsTable visits={visits} />
           <DiagnosisTable visits={visits} />
           <ClinicalRemarksTable visits={visits} />
-          {showAssessments && <DiseaseAssessmentsTable visits={visits} />}
+          {showAssessments && (
+            <DiseaseAssessmentsTable
+              visits={visits}
+              stacked={stackedAssessments}
+            />
+          )}
         </div>
 
         {hasMedicines && (
@@ -838,13 +869,12 @@ export function PatientOverview({
               label="Latest visit"
               value={latestVisit ? displayDate(latestVisit.visitDate) : ""}
             />
-            <PatientFact label="Mobile" value={patient.mobile || ""} />
-
             <PatientFact
               className="overview-print-patient-address"
               label="Address"
               value={patient.address ? formatClinicalText(patient.address) : ""}
             />
+
             <PatientFact
               className="overview-print-only"
               label="Weight"
@@ -921,6 +951,7 @@ export function PatientOverview({
             visits={printVisits}
             className="patient-overview-print-clinical-card"
             showAssessments
+            stackedAssessments
             latestVisitHistoryAndComplaints
           />
           <footer className="overview-print-footer">
