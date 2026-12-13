@@ -581,10 +581,12 @@ export function VisitForm({
   visit,
   onSave,
   onCancel,
+  onReviewScan,
 }: {
   visit: VisitData
   onSave: (values: VisitValues) => void | Promise<void>
   onCancel: () => void
+  onReviewScan?: (scanId: string) => void
 }) {
   const [pendingOptionCount, setPendingOptionCount] = useState(0)
   const [confirmRemoveT2dm, setConfirmRemoveT2dm] = useState(false)
@@ -797,7 +799,12 @@ export function VisitForm({
   return (
     <Card>
       <CardContent>
-        {visit.scanId && <RxScanBanner scanId={visit.scanId} />}
+        {visit.scanId && (
+          <RxScanBanner
+            scanId={visit.scanId}
+            onReview={onReviewScan ? () => onReviewScan(visit.scanId as string) : undefined}
+          />
+        )}
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="grid gap-2">
             <Label htmlFor={`${visit.id}-date`}>Visit date</Label>

@@ -67,6 +67,17 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return parse<T>(res)
 }
 
+/** PUT JSON with session cookies. Throws with the server's error message. */
+export async function apiPut<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${apiBase()}${path}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(body),
+  })
+  return parse<T>(res)
+}
+
 /** DELETE with session cookies. Throws with the server's error message. */
 export async function apiDelete<T>(path: string): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {

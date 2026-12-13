@@ -12,7 +12,13 @@ type ScanDetails = {
  * Phase 1 shows the thumbnail + queued state; Phase 4 turns this into the
  * verification entry point (review extracted fields against the photo).
  */
-export function RxScanBanner({ scanId }: { scanId: string }) {
+export function RxScanBanner({
+  scanId,
+  onReview,
+}: {
+  scanId: string
+  onReview?: (scanId: string) => void
+}) {
   const scanQuery = useQuery({
     queryKey: ["rx-scan", scanId],
     queryFn: () =>
@@ -62,6 +68,15 @@ export function RxScanBanner({ scanId }: { scanId: string }) {
         >
           View
         </a>
+      )}
+      {scan && onReview && scan.status !== "uploaded" && (
+        <button
+          type="button"
+          onClick={() => onReview(scan.id)}
+          className="shrink-0 rounded-md bg-sky-700 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-800"
+        >
+          Review & verify
+        </button>
       )}
     </div>
   )

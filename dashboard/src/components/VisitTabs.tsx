@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PatientOverview } from "@/features/patients/components/PatientOverview"
 import { RxCaptureDialog } from "@/features/patients/components/RxCaptureDialog"
+import { RxVerifyPanel } from "@/features/patients/components/RxVerifyPanel"
 import { apiGet, apiPatch, apiPost } from "@/lib/api"
 import { Printer } from "lucide-react"
+import { toast } from "sonner"
 import {
   VisitForm,
   type VisitData,
@@ -84,6 +86,10 @@ export function VisitTabs({
   const [draftVisits, setDraftVisits] = useState<VisitData[]>([])
   const [active, setActive] = useState("overview")
   const [captureOpen, setCaptureOpen] = useState(false)
+  const [verifying, setVerifying] = useState<{
+    scanId: string
+    visitId: string
+  } | null>(null)
   const key = visitQueryKey(patient.pid)
   const visitsQuery = useQuery({
     queryKey: key,
@@ -175,6 +181,27 @@ export function VisitTabs({
     await saveVisitMutation.mutateAsync({ id, values })
   }
 
+  function applyVerifiedToDraft(visitId: string, values: VisitValues) {
+    setDraftVisits((current) =>
+      current.map((visit) =>
+        visit.id === visitId
+          ? { ...values, id: visit.id, label: visit.label, status: "draft" as const }
+          : visit
+      )
+    )
+    setVerifying(null)
+    setActive(visitId)
+    toast.success("Verified — applied to the visit", {
+      action: {
+        label: "Print",
+        onClick: () => {
+          setActive("overview")
+          window.setTimeout(() => window.print(), 350)
+        },
+      },
+    })
+  }
+
   // Draft only: discard the tab (accidental-click escape).
   // Saved visits never reach here — their Cancel reverts to the
   // locked view inside VisitForm (Option A), data is kept.
@@ -236,6 +263,9 @@ export function VisitTabs({
             visit={d}
             onSave={(values) => handleSaveVisit(d.id, values)}
             onCancel={() => handleCancelVisit(d.id)}
+            onReviewScan={(scanId) =>
+              setVerifying({ scanId, visitId: d.id })
+            }
           />
         </TabsContent>
       ))}
@@ -256,6 +286,22 @@ export function VisitTabs({
           }}
         />
       )}
+      {verifying &&
+        (() => {
+          const target = visitsState.find(
+            (visit) => visit.id === verifying.visitId
+          )
+          return target ? (
+            <RxVerifyPanel
+              scanId={verifying.scanId}
+              draft={target}
+              onClose={() => setVerifying(null)}
+              onApproved={(visitId, values) =>
+                applyVerifiedToDraft(visitId, values)
+              }
+            />
+          ) : null
+        })()}
     </Tabs>
   )
 }

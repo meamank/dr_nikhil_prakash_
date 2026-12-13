@@ -279,6 +279,48 @@ scans.post("/:id/retry", async (c) => {
   }
 })
 
+// PUT /api/v1/prescriptions/:id/verify — persist the staff-verified
+// extraction (Phase 4) and mark the scan verified. The body is the working
+// copy from the verification UI (enriched shape incl. match metadata).
+scans.put("/:id/verify", async (c) => {
+  const db = createDb(c.env.DB)
+  const [scan] = await db
+    .select()
+    .from(schema.prescriptionScans)
+    .where(eq(schema.prescriptionScans.id, c.req.param("id")))
+    .limit(1)
+  if (!scan) return bad(c, "Scan not found", 404)
+  const body = (await c.req.json().catch(() => null)) as {
+    extraction?: unknown
+  } | null
+  const extraction = body?.extraction
+  if (
+    !extraction ||
+    typeof extraction !== "object" ||
+    Array.isArray(extraction) ||
+    !Array.isArray((extraction as { medications?: unknown }).medications)
+  ) {
+    return bad(c, "A verified extraction with a medications array is required")
+  }
+  const serialized = JSON.stringify(extraction)
+  if (serialized.length > 100_000) return bad(c, "Verified extraction is too large")
+  await db
+    .update(schema.prescriptionScans)
+    .set({
+      status: "verified",
+      extraction: serialized,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.prescriptionScans.id, scan.id))
+  const [updated] = await db
+    .select()
+    .from(schema.prescriptionScans)
+    .where(eq(schema.prescriptionScans.id, scan.id))
+    .limit(1)
+  if (!updated) return bad(c, "Scan disappeared mid-verify", 500)
+  return c.json({ scan: presentScan(updated) })
+})
+
 // GET /api/v1/prescriptions/:id — one scan row (metadata + extraction, no bytes).
 scans.get("/:id", async (c) => {
   const db = createDb(c.env.DB)
