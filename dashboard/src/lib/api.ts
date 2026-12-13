@@ -46,6 +46,16 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
   return parse<T>(res)
 }
 
+/** POST multipart FormData (e.g. photo uploads) with session cookies. */
+export async function apiPostForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`${apiBase()}${path}`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  })
+  return parse<T>(res)
+}
+
 /** PATCH JSON with session cookies. Throws with the server's error message. */
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${apiBase()}${path}`, {

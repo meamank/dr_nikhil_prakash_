@@ -25,6 +25,7 @@ import { formatClinicalInput } from "@/lib/clinical-input"
 import { IbsAssessmentForm } from "./assessments/IbsAssessmentForm"
 import { LabReportsInput, type LabReport } from "./LabReportsInput"
 import { MedicinesInput, type Medicine } from "./MedicinesInput"
+import { RxScanBanner } from "./RxScanBanner"
 import { T2dmAssessmentForm } from "./assessments/T2dmAssessmentForm"
 import { DiabetesIntakeForm } from "./assessments/DiabetesIntakeForm"
 import {
@@ -334,6 +335,9 @@ export type VisitData = {
   t2dmAssessment: T2dmAssessment | null
   ibsAssessment: IbsAssessment | null
   diabetesIntake: DiabetesIntake | null
+  // Attached prescription photo scan (photo → extraction pipeline).
+  // Null for manually entered visits.
+  scanId: string | null
   status: "draft" | "saved"
 }
 
@@ -534,6 +538,7 @@ function getVisitValues(visit: VisitData): VisitValues {
     t2dmAssessment: visit.t2dmAssessment ? { ...visit.t2dmAssessment } : null,
     ibsAssessment: visit.ibsAssessment ? { ...visit.ibsAssessment } : null,
     diabetesIntake: visit.diabetesIntake ? { ...visit.diabetesIntake } : null,
+    scanId: visit.scanId ?? null,
   }
 }
 
@@ -792,6 +797,7 @@ export function VisitForm({
   return (
     <Card>
       <CardContent>
+        {visit.scanId && <RxScanBanner scanId={visit.scanId} />}
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="grid gap-2">
             <Label htmlFor={`${visit.id}-date`}>Visit date</Label>

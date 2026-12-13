@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PatientOverview } from "@/features/patients/components/PatientOverview"
+import { RxCaptureDialog } from "@/features/patients/components/RxCaptureDialog"
 import { apiGet, apiPatch, apiPost } from "@/lib/api"
 import { Printer } from "lucide-react"
 import {
@@ -57,6 +58,7 @@ function toVisitData(visit: StoredVisit): VisitData {
     t2dmAssessment: details.t2dmAssessment ?? null,
     ibsAssessment: details.ibsAssessment ?? null,
     diabetesIntake: details.diabetesIntake ?? null,
+    scanId: details.scanId ?? null,
     id: visit.id,
     visitDate: visit.visitDate,
     label: formatVisitLabel(visit.visitDate),
@@ -81,6 +83,7 @@ export function VisitTabs({
   const queryClient = useQueryClient()
   const [draftVisits, setDraftVisits] = useState<VisitData[]>([])
   const [active, setActive] = useState("overview")
+  const [captureOpen, setCaptureOpen] = useState(false)
   const key = visitQueryKey(patient.pid)
   const visitsQuery = useQuery({
     queryKey: key,
@@ -132,7 +135,7 @@ export function VisitTabs({
     },
   })
 
-  function handleAddVisit() {
+  function createDraftVisit(scanId: string | null) {
     onAddVisit?.()
     const today = todayISTDate()
     const id = `new-visit-${Date.now()}`
@@ -155,10 +158,17 @@ export function VisitTabs({
         t2dmAssessment: null,
         ibsAssessment: null,
         diabetesIntake: null,
+        scanId,
         status: "draft",
       },
     ])
     setActive(id)
+  }
+
+  function handleAddVisit() {
+    // Capture runs first: photo/upload of the paper prescription, then the
+    // draft visit opens (photo-attached) or blank for manual entry.
+    setCaptureOpen(true)
   }
 
   async function handleSaveVisit(id: string, values: VisitValues) {
@@ -229,6 +239,23 @@ export function VisitTabs({
           />
         </TabsContent>
       ))}
+      {captureOpen && (
+        <RxCaptureDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setCaptureOpen(false)
+          }}
+          patientPid={patient.pid}
+          onUploaded={(scan) => {
+            setCaptureOpen(false)
+            createDraftVisit(scan.id)
+          }}
+          onSkip={() => {
+            setCaptureOpen(false)
+            createDraftVisit(null)
+          }}
+        />
+      )}
     </Tabs>
   )
 }

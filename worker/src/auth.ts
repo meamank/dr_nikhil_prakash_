@@ -39,6 +39,19 @@ export type Env = {
    */
   APITXT_DEV_LOG_OTP?: string
   /**
+   * R2 bucket for original prescription scan uploads (Phase 1+ of the
+   * photo → VLM extraction pipeline). Create with
+   * `wrangler r2 bucket create clinic-rx-scans`; until bound, scan upload
+   * endpoints return a clear 503 instead of failing obscurely.
+   */
+  RX_UPLOADS?: R2Bucket
+  /**
+   * Google Gemini API key for prescription vision extraction (Phase 2).
+   * The user supplies this: `wrangler secret put GEMINI_API_KEY`.
+   * Kept server-side only — never exposed to the dashboard.
+   */
+  GEMINI_API_KEY?: string
+  /**
    * Public URL of the API in production, e.g. "https://api.drnikhilprakash.com".
    * Set in wrangler.toml [vars]; overridden in dev via .dev.vars.
    */

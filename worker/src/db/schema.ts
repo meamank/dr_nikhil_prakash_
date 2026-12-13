@@ -303,6 +303,44 @@ export const prescriptions = sqliteTable("prescriptions", {
 })
 
 // ---------------------------------------------------------------------------
+// Prescription scan drafts (photo → VLM extraction pipeline).
+// `prescriptions` above is the finalized appointment record; this table holds
+// raw uploads plus staged extraction JSON for staff verification.
+// Status lifecycle: uploaded → draft_extracted | retake_required → verified.
+// ---------------------------------------------------------------------------
+
+export const prescriptionScans = sqliteTable(
+  "prescription_scans",
+  {
+    id: text("id").primaryKey(), // uuid
+    patientPid: text("patient_pid")
+      .notNull()
+      .references(() => patients.pid, { onDelete: "cascade" }),
+    // R2 object key of the original upload, e.g. rx-scans/PID000001/<uuid>.jpg
+    r2Key: text("r2_key").notNull(),
+    status: text("status", {
+      enum: ["uploaded", "draft_extracted", "retake_required", "verified"],
+    })
+      .notNull()
+      .default("uploaded"),
+    // Phase 2+: strict extraction JSON (see spec) as produced by the VLM.
+    extraction: text("extraction"),
+    // Phase 2+: machine-readable quality/retry notes for the retake gate.
+    extractionWarnings: text("extraction_warnings").notNull().default("[]"),
+    uploadedBy: text("uploaded_by")
+      .notNull()
+      .references(() => user.id),
+    createdAt: integer("created_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+    updatedAt: integer("updated_at", { mode: "timestamp" })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (t) => [index("prescription_scans_patient_idx").on(t.patientPid)],
+)
+
+// ---------------------------------------------------------------------------
 // Booking OTP + WhatsApp logs
 // A verified OTP row id becomes a short-lived, one-use booking token.
 // PID login (username plugin) stays separate.

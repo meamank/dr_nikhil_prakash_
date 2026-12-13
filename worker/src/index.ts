@@ -7,6 +7,7 @@ import * as schema from "./db/schema"
 import { createAuth, getAllowedOrigins, type Env } from "./auth"
 import booking from "./routes/booking"
 import patients from "./routes/patients"
+import prescriptions from "./routes/prescriptions"
 import chiefComplaints from "./routes/chief-complaints"
 import clinicalOptions from "./routes/clinical-options"
 import staff from "./routes/staff"
@@ -246,6 +247,7 @@ app.get("/api/session", requireStaff, (c) => {
 
 app.route("/api/booking", booking)
 app.route("/api/patients", patients)
+app.route("/api/v1/prescriptions", prescriptions)
 app.route("/api/chief-complaints", chiefComplaints)
 app.route("/api/clinical-options", clinicalOptions)
 app.route("/api/staff", staff)
