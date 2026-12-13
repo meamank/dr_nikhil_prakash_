@@ -52,6 +52,12 @@ export type Env = {
    */
   GEMINI_API_KEY?: string
   /**
+   * Vision model for prescription extraction. Defaults to
+   * gemini-3.5-flash-lite (gemini-2.5-flash was retired for new API users).
+   * Override without a deploy-time code change if Google sunsets it again.
+   */
+  GEMINI_VISION_MODEL?: string
+  /**
    * Public URL of the API in production, e.g. "https://api.drnikhilprakash.com".
    * Set in wrangler.toml [vars]; overridden in dev via .dev.vars.
    */

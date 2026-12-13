@@ -4,6 +4,7 @@ import { createDb } from "../db"
 import * as schema from "../db/schema"
 import {
   decideScanStatus,
+  DEFAULT_VISION_MODEL,
   extractPrescription,
 } from "../lib/prescription-extraction"
 import { enrichExtraction } from "../lib/medicine-matching"
@@ -70,12 +71,14 @@ async function runExtractionPass(
   scan: ScanRow,
   imageBytes: Uint8Array,
   contentType: string,
-  apiKey: string
+  apiKey: string,
+  model: string
 ): Promise<{ scan: ScanRow; issues: string[] }> {
   const result = await extractPrescription({
     imageBytes,
     contentType,
     apiKey,
+    model,
   })
   if (!result.ok) {
     const err = new Error(result.error) as Error & {
@@ -208,7 +211,8 @@ scans.post("/extract", async (c) => {
       scan,
       bytes,
       image.type,
-      apiKey
+      apiKey,
+      c.env.GEMINI_VISION_MODEL ?? DEFAULT_VISION_MODEL
     )
     return c.json(
       {
@@ -265,7 +269,8 @@ scans.post("/:id/retry", async (c) => {
       scan,
       bytes,
       object.httpMetadata?.contentType ?? "image/jpeg",
-      apiKey
+      apiKey,
+      c.env.GEMINI_VISION_MODEL ?? DEFAULT_VISION_MODEL
     )
     return c.json({
       scan: presentScan(extracted),
@@ -343,7 +348,7 @@ scans.get("/debug", async (c) => {
     // First 4 chars only — enough to confirm WHICH key is live.
     keyHint: key.length > 0 ? `${key.slice(0, 4)}…` : null,
     r2Bound: !!c.env.RX_UPLOADS,
-    model: "gemini-2.5-flash",
+    model: c.env.GEMINI_VISION_MODEL ?? DEFAULT_VISION_MODEL,
   })
 })
 

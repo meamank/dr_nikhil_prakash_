@@ -12,6 +12,9 @@ import { z } from "zod"
 
 export const CONFIDENCES = ["high", "medium", "low"] as const
 
+/** Pinned stable Flash model (2.5-flash was retired for new API users). */
+export const DEFAULT_VISION_MODEL = "gemini-3.5-flash-lite"
+
 const confidence = z.enum(CONFIDENCES)
 
 export const ExtractionSchema = z.object({
@@ -346,12 +349,14 @@ export async function extractPrescription(input: {
   imageBytes: Uint8Array
   contentType: string
   apiKey: string
+  model?: string
   timeoutMs?: number
 }): Promise<ExtractionResult> {
   const timeout = input.timeoutMs ?? 120_000
+  const model = input.model || DEFAULT_VISION_MODEL
   try {
     const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: "POST",
         headers: {
