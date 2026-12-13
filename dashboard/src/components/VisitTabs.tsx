@@ -141,7 +141,7 @@ export function VisitTabs({
     },
   })
 
-  function createDraftVisit(scanId: string | null) {
+  function createDraftVisit(scanId: string | null): string {
     onAddVisit?.()
     const today = todayISTDate()
     const id = `new-visit-${Date.now()}`
@@ -169,6 +169,7 @@ export function VisitTabs({
       },
     ])
     setActive(id)
+    return id
   }
 
   function handleAddVisit() {
@@ -278,7 +279,13 @@ export function VisitTabs({
           patientPid={patient.pid}
           onUploaded={(scan) => {
             setCaptureOpen(false)
-            createDraftVisit(scan.id)
+            const visitId = createDraftVisit(scan.id)
+            // Extraction succeeded (incl. retake-flagged): jump straight
+            // into side-by-side verification. Anything else (queued/failed
+            // reads) falls back to the manual visit form.
+            if (scan.status !== "uploaded") {
+              setVerifying({ scanId: scan.id, visitId })
+            }
           }}
           onSkip={() => {
             setCaptureOpen(false)

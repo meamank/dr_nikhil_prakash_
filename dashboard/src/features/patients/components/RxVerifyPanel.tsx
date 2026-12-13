@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Textarea } from "@/components/ui/textarea"
-import { apiGet, apiPost, apiPut } from "@/lib/api"
+import { apiBase, apiGet, apiPost, apiPut } from "@/lib/api"
 import {
   useMedicineCatalogue,
   type CatalogueMedicine,
@@ -1119,7 +1119,7 @@ export function RxVerifyPanel({
           <h3 className="mb-2 text-sm font-semibold">Original photo</h3>
           {scan ? (
             <ImageViewer
-              src={scan.imageUrl}
+              src={`${apiBase()}${scan.imageUrl}`}
               alt="Prescription photo under verification"
             />
           ) : (
