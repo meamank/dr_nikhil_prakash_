@@ -78,8 +78,12 @@ async function runExtractionPass(
     apiKey,
   })
   if (!result.ok) {
-    const err = new Error(result.error) as Error & { retryable?: boolean }
+    const err = new Error(result.error) as Error & {
+      retryable?: boolean
+      upstream?: string
+    }
     err.retryable = result.retryable
+    err.upstream = result.upstream
     throw err
   }
   // Pipeline 3: fuzzy-match medicines + sanity checks before persisting.
@@ -222,6 +226,10 @@ scans.post("/extract", async (c) => {
       {
         error: e instanceof Error ? e.message : "Text extraction failed",
         retryable: isRetryable(e),
+        upstream:
+          e instanceof Error && "upstream" in e
+            ? String((e as { upstream?: unknown }).upstream ?? "").slice(0, 500)
+            : undefined,
         scan: presentScan(scan),
       },
       502
@@ -272,6 +280,10 @@ scans.post("/:id/retry", async (c) => {
       {
         error: e instanceof Error ? e.message : "Text extraction failed",
         retryable: true,
+        upstream:
+          e instanceof Error && "upstream" in e
+            ? String((e as { upstream?: unknown }).upstream ?? "").slice(0, 500)
+            : undefined,
         scan: presentScan(scan),
       },
       502
@@ -319,6 +331,20 @@ scans.put("/:id/verify", async (c) => {
     .limit(1)
   if (!updated) return bad(c, "Scan disappeared mid-verify", 500)
   return c.json({ scan: presentScan(updated) })
+})
+
+// GET /api/v1/prescriptions/debug — staff-only config check for the
+// extraction pipeline. Reports WHETHER a key is set (never the key itself)
+// so a 502 can be triaged to "bad/missing key" vs "upstream/timeout".
+scans.get("/debug", async (c) => {
+  const key = c.env.GEMINI_API_KEY ?? ""
+  return c.json({
+    keyConfigured: key.length > 0,
+    // First 4 chars only — enough to confirm WHICH key is live.
+    keyHint: key.length > 0 ? `${key.slice(0, 4)}…` : null,
+    r2Bound: !!c.env.RX_UPLOADS,
+    model: "gemini-2.5-flash",
+  })
 })
 
 // GET /api/v1/prescriptions/:id — one scan row (metadata + extraction, no bytes).

@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { apiBase } from "@/lib/api"
+import { apiBase, apiGet } from "@/lib/api"
 import {
   canvasToJpeg,
   captureVideoFrame,
@@ -49,6 +49,7 @@ export function RxCaptureDialog({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [setupHint, setSetupHint] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -129,6 +130,26 @@ export function RxCaptureDialog({
     }
   }
 
+  async function diagnoseSetup() {
+    try {
+      const debug = await apiGet<{
+        keyConfigured?: boolean
+        keyHint?: string | null
+      }>("/api/v1/prescriptions/debug")
+      if (!debug.keyConfigured) {
+        setSetupHint(
+          "No Gemini API key on the server — add it to worker/.dev.vars locally or `wrangler secret put GEMINI_API_KEY` in production, then retry."
+        )
+      } else {
+        setSetupHint(
+          `Key ${debug.keyHint ?? "set"} is configured — the failure is upstream. Check worker logs for “rx-extract upstream”.`
+        )
+      }
+    } catch {
+      // Diagnosis is best-effort; the upload error above stands on its own.
+    }
+  }
+
   async function shoot() {
     if (!videoRef.current) return
     setError(null)
@@ -153,6 +174,7 @@ export function RxCaptureDialog({
     if (!bitmap || uploading) return
     setUploading(true)
     setError(null)
+    setSetupHint(null)
     try {
       const blob = await canvasToJpeg(renderProcessed(bitmap, rotation))
       const form = new FormData()
@@ -180,6 +202,7 @@ export function RxCaptureDialog({
       onUploaded(data.scan)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed, try again")
+      void diagnoseSetup()
     } finally {
       setUploading(false)
     }
@@ -325,6 +348,11 @@ export function RxCaptureDialog({
             {error && (
               <p role="alert" className="text-xs text-destructive">
                 {error}
+              </p>
+            )}
+            {setupHint && (
+              <p className="rounded-md bg-muted px-2.5 py-2 text-xs text-muted-foreground">
+                {setupHint}
               </p>
             )}
             <Button type="button" onClick={upload} disabled={uploading}>

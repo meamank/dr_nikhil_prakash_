@@ -324,7 +324,7 @@ CONFIDENCE
 
 export type ExtractionResult =
   | { ok: true; extraction: PrescriptionExtraction }
-  | { ok: false; error: string; retryable: boolean }
+  | { ok: false; error: string; retryable: boolean; upstream?: string }
 
 function bytesToBase64(bytes: Uint8Array): string {
   // Chunked conversion — avoids call-stack blowout on large images.
@@ -385,11 +385,60 @@ export async function extractPrescription(input: {
       }
     )
     if (!res.ok) {
-      const retryable = res.status === 429 || res.status >= 500
+      // Read the upstream body for logs: Google names the real cause
+      // (bad key, disabled API, rate limit, safety block). Cap length and
+      // never log the key — it travels in a header, not the body.
+      const rawBody = await res.text().catch(() => "")
+      const upstream = rawBody.slice(0, 500)
+      console.error(
+        `rx-extract upstream ${res.status}: ${upstream || "(empty body)"}`
+      )
+      const lowered = upstream.toLowerCase()
+      if (
+        res.status === 401 ||
+        res.status === 403 ||
+        lowered.includes("api key") ||
+        lowered.includes("api_key") ||
+        lowered.includes("api not enabled") ||
+        lowered.includes("permission_denied")
+      ) {
+        return {
+          ok: false,
+          error:
+            "Google rejected the API key (or the Generative Language API is not enabled for it)",
+          retryable: false,
+          upstream,
+        }
+      }
+      if (res.status === 404) {
+        return {
+          ok: false,
+          error: "Vision model not found — check the model name",
+          retryable: false,
+          upstream,
+        }
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          error: "Vision model rate limit hit — press retry",
+          retryable: true,
+          upstream,
+        }
+      }
+      if (res.status >= 500) {
+        return {
+          ok: false,
+          error: `Vision model server error (${res.status}) — press retry`,
+          retryable: true,
+          upstream,
+        }
+      }
       return {
         ok: false,
-        error: `Vision model request failed (${res.status})`,
-        retryable,
+        error: `Vision model rejected the request (${res.status}) — check worker logs`,
+        retryable: false,
+        upstream,
       }
     }
     const body = (await res.json().catch(() => null)) as {
