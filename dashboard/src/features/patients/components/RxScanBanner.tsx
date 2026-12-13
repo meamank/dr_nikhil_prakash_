@@ -46,7 +46,11 @@ export function RxScanBanner({ scanId }: { scanId: string }) {
               ? "Could not load the photo."
               : scan?.status === "uploaded"
                 ? "Queued for text extraction — enter details manually for now."
-                : `Extraction status: ${scan?.status}`}
+                : scan?.status === "retake_required"
+                  ? "Photo is unusable for reading — please retake it."
+                  : scan?.status === "draft_extracted"
+                    ? "Text extracted — verification opens in the next update."
+                    : `Extraction status: ${scan?.status}`}
         </p>
       </div>
       {scan && (

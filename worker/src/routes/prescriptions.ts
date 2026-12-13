@@ -2,6 +2,10 @@ import { Hono } from "hono"
 import { and, desc, eq } from "drizzle-orm"
 import { createDb } from "../db"
 import * as schema from "../db/schema"
+import {
+  decideScanStatus,
+  extractPrescription,
+} from "../lib/prescription-extraction"
 import { requireStaff, type StaffEnv } from "../middleware/require-staff"
 
 // Prescription photo → VLM extraction pipeline (staff only).
@@ -43,6 +47,59 @@ function presentScan(scan: typeof schema.prescriptionScans.$inferSelect) {
     extractionWarnings,
     imageUrl: `/api/v1/prescriptions/${scan.id}/image`,
   }
+}
+
+type ScanRow = typeof schema.prescriptionScans.$inferSelect
+
+function isRetryable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "retryable" in error &&
+    (error as { retryable?: unknown }).retryable !== false
+  )
+}
+
+/**
+ * Run the VLM pass and persist its verdict. Model transport/parse failures
+ * throw a retryable 502 (row stays "uploaded"); a model verdict of unusable
+ * is stored as "retake_required" with the reported issues.
+ */
+async function runExtractionPass(
+  db: ReturnType<typeof createDb>,
+  scan: ScanRow,
+  imageBytes: Uint8Array,
+  contentType: string,
+  apiKey: string
+): Promise<{ scan: ScanRow; issues: string[] }> {
+  const result = await extractPrescription({
+    imageBytes,
+    contentType,
+    apiKey,
+  })
+  if (!result.ok) {
+    const err = new Error(result.error) as Error & { retryable?: boolean }
+    err.retryable = result.retryable
+    throw err
+  }
+  const { status, issues } = decideScanStatus(result.extraction)
+  const extractionJson = JSON.stringify(result.extraction)
+  const warningsJson = JSON.stringify(result.extraction.extraction_warnings)
+  await db
+    .update(schema.prescriptionScans)
+    .set({
+      status,
+      extraction: extractionJson,
+      extractionWarnings: warningsJson,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.prescriptionScans.id, scan.id))
+  const [updated] = await db
+    .select()
+    .from(schema.prescriptionScans)
+    .where(eq(schema.prescriptionScans.id, scan.id))
+    .limit(1)
+  if (!updated) throw new Error("Scan disappeared mid-extraction")
+  return { scan: updated, issues }
 }
 
 // GET /api/v1/prescriptions?patientPid=PID000001 — scans for a patient, newest first.
@@ -119,7 +176,96 @@ scans.post("/extract", async (c) => {
     .where(eq(schema.prescriptionScans.id, id))
     .limit(1)
   if (!scan) return bad(c, "Scan could not be created", 500)
-  return c.json({ scan: presentScan(scan) }, 201)
+
+  // Phase 2: run the VLM pass inline when a key is configured. Without a key
+  // the row rests at "uploaded" and the dashboard shows it as queued.
+  const apiKey = c.env.GEMINI_API_KEY
+  if (!apiKey) {
+    return c.json(
+      { scan: presentScan(scan), retake: null, extractionPending: true },
+      201
+    )
+  }
+  try {
+    const bytes = new Uint8Array(await image.arrayBuffer())
+    const { scan: extracted, issues } = await runExtractionPass(
+      db,
+      scan,
+      bytes,
+      image.type,
+      apiKey
+    )
+    return c.json(
+      {
+        scan: presentScan(extracted),
+        retake:
+          extracted.status === "retake_required"
+            ? { required: true, issues }
+            : null,
+        extractionPending: false,
+      },
+      201
+    )
+  } catch (e) {
+    return c.json(
+      {
+        error: e instanceof Error ? e.message : "Text extraction failed",
+        retryable: isRetryable(e),
+        scan: presentScan(scan),
+      },
+      502
+    )
+  }
+})
+
+// POST /api/v1/prescriptions/:id/retry — re-run extraction on the stored
+// photo (after a transport failure, timeout, or a retake-worthy verdict that
+// staff disputes). Only non-final rows qualify.
+scans.post("/:id/retry", async (c) => {
+  const apiKey = c.env.GEMINI_API_KEY
+  if (!apiKey) return bad(c, "Vision extraction is not configured", 503)
+  if (!c.env.RX_UPLOADS) {
+    return bad(c, "Photo storage is not configured", 503)
+  }
+  const db = createDb(c.env.DB)
+  const [scan] = await db
+    .select()
+    .from(schema.prescriptionScans)
+    .where(eq(schema.prescriptionScans.id, c.req.param("id")))
+    .limit(1)
+  if (!scan) return bad(c, "Scan not found", 404)
+  if (scan.status !== "uploaded" && scan.status !== "retake_required") {
+    return bad(c, `Scan is already ${scan.status}`, 409)
+  }
+  const object = await c.env.RX_UPLOADS.get(scan.r2Key)
+  if (!object) return bad(c, "Photo missing from storage", 404)
+  const bytes = new Uint8Array(await object.arrayBuffer())
+  try {
+    const { scan: extracted, issues } = await runExtractionPass(
+      db,
+      scan,
+      bytes,
+      object.httpMetadata?.contentType ?? "image/jpeg",
+      apiKey
+    )
+    return c.json({
+      scan: presentScan(extracted),
+      retake:
+        extracted.status === "retake_required"
+          ? { required: true, issues }
+          : null,
+      extractionPending: false,
+    })
+  } catch (e) {
+    return c.json(
+      {
+        error: e instanceof Error ? e.message : "Text extraction failed",
+        retryable: true,
+        scan: presentScan(scan),
+      },
+      502
+    )
+  }
 })
 
 // GET /api/v1/prescriptions/:id — one scan row (metadata + extraction, no bytes).

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -8,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { apiPostForm } from "@/lib/api"
+import { apiBase } from "@/lib/api"
 import {
   canvasToJpeg,
   captureVideoFrame,
@@ -157,10 +158,25 @@ export function RxCaptureDialog({
       const form = new FormData()
       form.append("image", blob, "prescription.jpg")
       form.append("patientPid", patientPid)
-      const data = await apiPostForm<{ scan: RxScanRef }>(
-        "/api/v1/prescriptions/extract",
-        form
-      )
+      const res = await fetch(`${apiBase()}/api/v1/prescriptions/extract`, {
+        method: "POST",
+        credentials: "include",
+        body: form,
+      })
+      const data = (await res.json().catch(() => null)) as {
+        scan?: RxScanRef
+        error?: string
+      } | null
+      if (res.status === 502 && data?.scan) {
+        // Photo saved, machine reading failed — still start the visit with
+        // the photo attached; extraction can be retried from the visit.
+        toast.warning("Photo saved, but reading failed — retry from the visit")
+        onUploaded(data.scan)
+        return
+      }
+      if (!res.ok || !data?.scan) {
+        throw new Error(data?.error ?? `Upload failed (${res.status})`)
+      }
       onUploaded(data.scan)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed, try again")
@@ -312,8 +328,13 @@ export function RxCaptureDialog({
               </p>
             )}
             <Button type="button" onClick={upload} disabled={uploading}>
-              {uploading ? "Uploading…" : "Use photo — start visit"}
+              {uploading ? "Uploading & reading…" : "Use photo — start visit"}
             </Button>
+            {!uploading && (
+              <p className="text-xs text-muted-foreground">
+                Reading the prescription takes a few seconds.
+              </p>
+            )}
           </div>
         )}
       </DialogContent>
