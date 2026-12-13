@@ -6,6 +6,7 @@ import {
   decideScanStatus,
   extractPrescription,
 } from "../lib/prescription-extraction"
+import { enrichExtraction } from "../lib/medicine-matching"
 import { requireStaff, type StaffEnv } from "../middleware/require-staff"
 
 // Prescription photo → VLM extraction pipeline (staff only).
@@ -81,9 +82,19 @@ async function runExtractionPass(
     err.retryable = result.retryable
     throw err
   }
-  const { status, issues } = decideScanStatus(result.extraction)
-  const extractionJson = JSON.stringify(result.extraction)
-  const warningsJson = JSON.stringify(result.extraction.extraction_warnings)
+  // Pipeline 3: fuzzy-match medicines + sanity checks before persisting.
+  // The master is the clinic's own learned medicine vocabulary.
+  const masterRows = await db
+    .select({ label: schema.clinicalOptions.label })
+    .from(schema.clinicalOptions)
+    .where(eq(schema.clinicalOptions.category, "medicines_prescribed"))
+  const enriched = enrichExtraction(
+    result.extraction,
+    masterRows.map((row) => row.label)
+  )
+  const { status, issues } = decideScanStatus(enriched)
+  const extractionJson = JSON.stringify(enriched)
+  const warningsJson = JSON.stringify(enriched.extraction_warnings)
   await db
     .update(schema.prescriptionScans)
     .set({
@@ -120,8 +131,8 @@ scans.get("/", async (c) => {
 })
 
 // POST /api/v1/prescriptions/extract — multipart { image: File, patientPid: string }.
-// Stores the original in R2 and creates a draft row (status "uploaded").
-// Phase 2 appends the VLM extraction to this same row.
+// Stores the original in R2, creates a draft row, then runs the VLM pass
+// (Pipeline 2) plus matching/guardrails (Pipeline 3) inline when configured.
 scans.post("/extract", async (c) => {
   if (!c.env.RX_UPLOADS) {
     return bad(
