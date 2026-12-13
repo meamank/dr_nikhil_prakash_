@@ -36,7 +36,7 @@ export type VerifyExtraction = {
     diagnosis: string[]
   }
   medications: VerifyMedication[]
-  investigations: { test_name: string }[]
+  investigations: { test_name: string; result_value: string | null }[]
   advice: string[]
   follow_up: { after_days: number | null; raw_text: string | null }
 }
@@ -168,7 +168,7 @@ export function mergeExtractionIntoVisit(
     if (!test) continue
     next.labReports.push({
       test,
-      result: "",
+      result: (investigation.result_value ?? "").trim(),
       reportDate: reportDateFor(extraction.visit_date.iso_date, today),
     })
   }

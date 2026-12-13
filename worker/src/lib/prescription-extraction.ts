@@ -78,6 +78,7 @@ export const ExtractionSchema = z.object({
   investigations: z.array(
     z.object({
       test_name: z.string(),
+      result_value: z.string().nullable(),
       confidence,
     })
   ),
@@ -263,9 +264,15 @@ const EXTRACTION_JSON_SCHEMA = {
         type: "object",
         properties: {
           test_name: { type: "string" },
+          result_value: {
+            type: "string",
+            nullable: true,
+            description:
+              "Value written next to the test, e.g. 8.2 from HbA1c 8.2%. Null when the test is only advised without a value.",
+          },
           confidence: confidenceSchema,
         },
-        required: ["test_name", "confidence"],
+        required: ["test_name", "result_value", "confidence"],
       },
     },
     advice: {
@@ -312,6 +319,7 @@ HARD RULES
 - If the image is not a prescription, or is too blurry / cropped / shadowed to transcribe safely, set image_quality.is_usable to false with the matching issues. Do not fabricate clinical content for a bad image.
 - Dates on Indian prescriptions are usually DD/MM/YYYY — convert carefully to YYYY-MM-DD.
 - Vitals: split "120/80" into bp_systolic 120 and bp_diastolic 80. Temperature is written in Fahrenheit. Weight may appear as "Wt 62" (kg).
+- Advised tests often carry values ("HbA1c 8.2%", "Hb 9.1", "Sugar 210"): capture the value in result_value exactly as written; use null when the test is only advised with no value next to it.
 
 INDIAN CLINICAL SHORTHAND (decode into normalized fields, keep raw verbatim)
 - C/O = complains of (chief_complaints) · H/O = history of (history) · K/C/O = known case of (history) · O/E = on examination · Adv = advised (investigations/advice) · F/U, R/V = follow-up/review.

@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { formatClinicalText } from "@repo/shared"
 import { and, desc, eq } from "drizzle-orm"
 import { createDb } from "../db"
 import * as schema from "../db/schema"
@@ -329,13 +330,43 @@ scans.put("/:id/verify", async (c) => {
       updatedAt: new Date(),
     })
     .where(eq(schema.prescriptionScans.id, scan.id))
+  // Learning loop: the staff-approved medicine names join the clinic's own
+  // vocabulary, so the Phase 3 matcher recognizes them on future scans —
+  // the same correction never needs making twice.
+  const learnedNames = new Set<string>()
+  for (const item of (extraction as { medications: unknown[] }).medications) {
+    const row = (item ?? {}) as Record<string, unknown>
+    const approved = [row.brand_or_generic_name, row.matched_display_name]
+      .map((value) => (typeof value === "string" ? value.trim() : ""))
+      .find((value) => value.length > 0)
+    if (
+      !approved ||
+      approved.length > 200 ||
+      approved.toLowerCase() === "unknown medicine"
+    ) {
+      continue
+    }
+    learnedNames.add(
+      formatClinicalText(approved.replace(/\s+/g, " "))
+    )
+  }
+  for (const label of learnedNames) {
+    await db
+      .insert(schema.clinicalOptions)
+      .values({
+        category: "medicines_prescribed",
+        label,
+        normalizedLabel: label.toLowerCase(),
+      })
+      .onConflictDoNothing()
+  }
   const [updated] = await db
     .select()
     .from(schema.prescriptionScans)
     .where(eq(schema.prescriptionScans.id, scan.id))
     .limit(1)
   if (!updated) return bad(c, "Scan disappeared mid-verify", 500)
-  return c.json({ scan: presentScan(updated) })
+  return c.json({ scan: presentScan(updated), learned: learnedNames.size })
 })
 
 // GET /api/v1/prescriptions/debug — staff-only config check for the

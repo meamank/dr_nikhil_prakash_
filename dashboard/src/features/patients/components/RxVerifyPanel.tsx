@@ -57,7 +57,11 @@ type WorkingExtraction = {
     confidence: Confidence
   }
   medications: WorkingMedication[]
-  investigations: { test_name: string; confidence: Confidence }[]
+  investigations: {
+    test_name: string
+    result_value: string | null
+    confidence: Confidence
+  }[]
   advice: string[]
   follow_up: { after_days: number | null; raw_text: string | null; confidence: Confidence }
 }
@@ -172,6 +176,8 @@ function asWorkingExtraction(value: unknown): WorkingExtraction | null {
           return {
             test_name:
               typeof row.test_name === "string" ? row.test_name : "",
+            result_value:
+              typeof row.result_value === "string" ? row.result_value : null,
             confidence: isConfidence(row.confidence) ? row.confidence : "low",
           }
         })
@@ -387,117 +393,6 @@ function MedNameInput({
           )}
         </ul>
       )}
-    </div>
-  )
-}
-
-function ImageViewer({ src, alt }: { src: string; alt: string }) {
-  const [zoom, setZoom] = useState(1)
-  const [rotation, setRotation] = useState(0)
-  const [contrast, setContrast] = useState(false)
-  const scrollRef = useRef<HTMLDivElement | null>(null)
-  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
-
-  // Wheel zoom needs a non-passive listener (React's onWheel is passive).
-  useEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault()
-      setZoom((current) =>
-        Math.min(4, Math.max(0.5, +(current - Math.sign(event.deltaY) * 0.2).toFixed(2)))
-      )
-    }
-    el.addEventListener("wheel", onWheel, { passive: false })
-    return () => el.removeEventListener("wheel", onWheel)
-  }, [])
-
-  return (
-    <div className="grid gap-2">
-      <div
-        ref={scrollRef}
-        className="max-h-[38vh] cursor-grab touch-none overflow-auto rounded-lg border bg-black/90 lg:max-h-[72vh]"
-        onPointerDown={(event) => {
-          const el = scrollRef.current
-          if (!el) return
-          dragRef.current = {
-            x: event.clientX,
-            y: event.clientY,
-            left: el.scrollLeft,
-            top: el.scrollTop,
-          }
-          event.currentTarget.setPointerCapture(event.pointerId)
-        }}
-        onPointerMove={(event) => {
-          const el = scrollRef.current
-          const drag = dragRef.current
-          if (!el || !drag) return
-          el.scrollLeft = drag.left - (event.clientX - drag.x)
-          el.scrollTop = drag.top - (event.clientY - drag.y)
-        }}
-        onPointerUp={() => {
-          dragRef.current = null
-        }}
-      >
-        <img
-          src={src}
-          alt={alt}
-          draggable={false}
-          className="max-w-none origin-top-left select-none"
-          style={{
-            transform: `rotate(${rotation}deg) scale(${zoom})`,
-            filter: contrast ? "contrast(1.3) brightness(1.08)" : undefined,
-          }}
-        />
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
-        >
-          −
-        </Button>
-        <span className="min-w-12 text-center text-xs tabular-nums">
-          {Math.round(zoom * 100)}%
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
-        >
-          +
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => setZoom(1)}>
-          Reset
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setRotation((r) => r - 90)}
-        >
-          ⟲
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setRotation((r) => r + 90)}
-        >
-          ⟳
-        </Button>
-        <Button
-          type="button"
-          variant={contrast ? "secondary" : "outline"}
-          size="sm"
-          onClick={() => setContrast((on) => !on)}
-        >
-          Contrast
-        </Button>
-      </div>
     </div>
   )
 }
@@ -913,6 +808,25 @@ function VerifyForm({
                 className={`flex-1 ${confFieldClass(row.confidence)}`}
                 placeholder="Test name"
               />
+              <Input
+                value={row.result_value ?? ""}
+                aria-label={`Result ${index + 1}`}
+                onChange={(event) =>
+                  setWorking((prev) => ({
+                    ...prev,
+                    investigations: prev.investigations.map((item, i) =>
+                      i === index
+                        ? {
+                            ...item,
+                            result_value: event.target.value || null,
+                          }
+                        : item
+                    ),
+                  }))
+                }
+                className="w-28 shrink-0"
+                placeholder="Value"
+              />
               <Button
                 type="button"
                 variant="ghost"
@@ -940,7 +854,11 @@ function VerifyForm({
                 ...prev,
                 investigations: [
                   ...prev.investigations,
-                  { test_name: "", confidence: "high" as Confidence },
+                  {
+                    test_name: "",
+                    result_value: null,
+                    confidence: "high" as Confidence,
+                  },
                 ],
               }))
             }
@@ -1112,29 +1030,26 @@ export function RxVerifyPanel({
           >
             Close
           </Button>
+          {scan && (
+            <a
+              href={`${apiBase()}${scan.imageUrl}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs font-medium text-muted-foreground hover:text-foreground hover:underline hover:underline-offset-4"
+            >
+              View original photo
+            </a>
+          )}
         </div>
       </div>
-      <div className="mx-auto grid max-w-6xl gap-4 p-3 sm:p-4 lg:grid-cols-2">
-        <div className="lg:sticky lg:top-20 lg:self-start">
-          <h3 className="mb-2 text-sm font-semibold">Original photo</h3>
-          {scan ? (
-            <ImageViewer
-              src={`${apiBase()}${scan.imageUrl}`}
-              alt="Prescription photo under verification"
-            />
-          ) : (
-            <div className="grid h-48 place-items-center rounded-lg border text-xs text-muted-foreground">
-              {scanQuery.isLoading ? "Loading…" : "Photo unavailable."}
-            </div>
-          )}
+      <div className="mx-auto grid max-w-4xl gap-4 p-3 sm:p-4">
+        <div>
           {scan?.status === "retake_required" && (
-            <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <p role="alert" className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-100">
               The photo was flagged as unusable — retaking is recommended over
               fixing these fields by hand.
             </p>
           )}
-        </div>
-        <div>
           <h3 className="mb-2 text-sm font-semibold">Extracted fields</h3>
           {scanQuery.isLoading && (
             <p className="text-sm text-muted-foreground">Loading extraction…</p>

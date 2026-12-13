@@ -58,7 +58,10 @@ function validExtraction(): PrescriptionExtraction {
         review_reason: "Illegible — verify from photo",
       },
     ],
-    investigations: [{ test_name: "HbA1c", confidence: "high" }],
+    investigations: [
+      { test_name: "HbA1c", result_value: "8.2%", confidence: "high" },
+      { test_name: "CBC", result_value: null, confidence: "medium" },
+    ],
     advice: ["Low sugar diet"],
     follow_up: { after_days: 14, raw_text: "F/U 2 wks", confidence: "high" },
     extraction_warnings: [],
