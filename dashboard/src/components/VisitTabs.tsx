@@ -94,6 +94,7 @@ export function VisitTabs({
   const [verifying, setVerifying] = useState<{
     scanId: string
     visitId: string
+    base: VisitValues
   } | null>(null)
   const key = visitQueryKey(patient.pid)
   const visitsQuery = useQuery({
@@ -155,35 +156,44 @@ export function VisitTabs({
     },
   })
 
-  function createDraftVisit(scanId: string | null): string {
+  function blankVisitValues(): VisitValues {
+    return {
+      visitDate: todayISTDate(),
+      bloodPressure: "",
+      weight: "",
+      chestHeartSound: "Normal",
+      otherChestHeartSound: "",
+      chiefComplaint: [],
+      previousMedicalHistory: [],
+      diagnosis: [],
+      labReports: [],
+      medicinesPrescribed: [],
+      remarks: "",
+      t2dmAssessment: null,
+      ibsAssessment: null,
+      diabetesIntake: null,
+      scanId: null,
+    }
+  }
+
+  function createDraftVisit(scanId: string | null): {
+    id: string
+    values: VisitValues
+  } {
     onAddVisit?.()
-    const today = todayISTDate()
+    const values: VisitValues = { ...blankVisitValues(), scanId }
     const id = `new-visit-${Date.now()}`
     setDraftVisits((prev) => [
       ...prev,
       {
+        ...values,
         id,
-        label: formatVisitLabel(today),
-        visitDate: today,
-        bloodPressure: "",
-        weight: "",
-        chestHeartSound: "Normal",
-        otherChestHeartSound: "",
-        chiefComplaint: [],
-        previousMedicalHistory: [],
-        diagnosis: [],
-        labReports: [],
-        medicinesPrescribed: [],
-        remarks: "",
-        t2dmAssessment: null,
-        ibsAssessment: null,
-        diabetesIntake: null,
-        scanId,
+        label: formatVisitLabel(values.visitDate),
         status: "draft",
       },
     ])
     setActive(id)
-    return id
+    return { id, values }
   }
 
   function handleAddVisit() {
@@ -278,8 +288,8 @@ export function VisitTabs({
             visit={d}
             onSave={(values) => handleSaveVisit(d.id, values)}
             onCancel={() => handleCancelVisit(d.id)}
-            onReviewScan={(scanId) =>
-              setVerifying({ scanId, visitId: d.id })
+            onReviewScan={(scanId, values) =>
+              setVerifying({ scanId, visitId: d.id, base: values })
             }
           />
         </TabsContent>
@@ -293,12 +303,16 @@ export function VisitTabs({
           patientPid={patient.pid}
           onUploaded={(scan) => {
             setCaptureOpen(false)
-            const visitId = createDraftVisit(scan.id)
+            const created = createDraftVisit(scan.id)
             // Extraction succeeded (incl. retake-flagged): jump straight
             // into side-by-side verification. Anything else (queued/failed
             // reads) falls back to the manual visit form.
             if (scan.status !== "uploaded") {
-              setVerifying({ scanId: scan.id, visitId })
+              setVerifying({
+                scanId: scan.id,
+                visitId: created.id,
+                base: created.values,
+              })
             }
           }}
           onSkip={() => {
@@ -315,7 +329,8 @@ export function VisitTabs({
           return target ? (
             <RxVerifyPanel
               scanId={verifying.scanId}
-              draft={target}
+              visitId={verifying.visitId}
+              baseValues={verifying.base}
               onClose={() => setVerifying(null)}
               onApproved={(visitId, values) =>
                 applyVerifiedToDraft(visitId, values)

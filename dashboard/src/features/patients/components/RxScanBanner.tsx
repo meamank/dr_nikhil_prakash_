@@ -17,7 +17,7 @@ export function RxScanBanner({
   onReview,
 }: {
   scanId: string
-  onReview?: (scanId: string) => void
+  onReview?: () => void
 }) {
   const scanQuery = useQuery({
     queryKey: ["rx-scan", scanId],
@@ -72,7 +72,7 @@ export function RxScanBanner({
       {scan && onReview && scan.status !== "uploaded" && (
         <button
           type="button"
-          onClick={() => onReview(scan.id)}
+          onClick={onReview}
           className="shrink-0 rounded-md bg-sky-700 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-800"
         >
           Review & verify

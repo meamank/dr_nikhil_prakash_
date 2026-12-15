@@ -1,5 +1,5 @@
 import { formatClinicalText } from "@repo/shared"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Combobox } from "@/components/Combobox"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { Button } from "@/components/ui/button"
@@ -586,7 +586,9 @@ export function VisitForm({
   visit: VisitData
   onSave: (values: VisitValues) => void | Promise<void>
   onCancel: () => void
-  onReviewScan?: (scanId: string) => void
+  // scanId + the form's live values, so verification merges onto exactly
+  // what staff sees (never wiping typed entries).
+  onReviewScan?: (scanId: string, values: VisitValues) => void
 }) {
   const [pendingOptionCount, setPendingOptionCount] = useState(0)
   const [confirmRemoveT2dm, setConfirmRemoveT2dm] = useState(false)
@@ -599,6 +601,14 @@ export function VisitForm({
   const [draft, setDraft] = useState<VisitValues>(() => getVisitValues(visit))
   const [savingVisit, setSavingVisit] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+
+  useEffect(() => {
+    // The parent replaces this object when verified extraction is applied —
+    // adopt it so the form shows the merged content. Local typing never
+    // triggers this (it only mutates local state, not the visit prop).
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDraft(getVisitValues(visit))
+  }, [visit])
 
   const handlePendingChange = (pending: boolean) =>
     setPendingOptionCount((count) => Math.max(0, count + (pending ? 1 : -1)))
@@ -802,7 +812,11 @@ export function VisitForm({
         {visit.scanId && (
           <RxScanBanner
             scanId={visit.scanId}
-            onReview={onReviewScan ? () => onReviewScan(visit.scanId as string) : undefined}
+            onReview={
+              onReviewScan
+                ? () => onReviewScan(visit.scanId as string, draft)
+                : undefined
+            }
           />
         )}
         <div className="grid gap-4 sm:grid-cols-3">

@@ -13,7 +13,7 @@ import {
 import {
   mergeExtractionIntoVisit,
 } from "../lib/apply-extraction"
-import type { VisitData, VisitValues } from "./VisitForm"
+import type { VisitValues } from "./VisitForm"
 
 type Confidence = "high" | "medium" | "low"
 
@@ -399,12 +399,12 @@ function MedNameInput({
 
 function VerifyForm({
   scan,
-  draft,
+  baseValues,
   onApproved,
   onClose,
 }: {
   scan: ScanPayload & { extraction: WorkingExtraction }
-  draft: VisitData
+  baseValues: VisitValues
   onApproved: (values: VisitValues) => void
   onClose: () => void
 }) {
@@ -443,10 +443,7 @@ function VerifyForm({
         extraction: working,
       })
       await queryClient.invalidateQueries({ queryKey: ["rx-scan"] })
-      // id/label/status identify the tab, not the clinical payload.
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { id, label, status, ...draftValues } = draft
-      onApproved(mergeExtractionIntoVisit(draftValues, working, todayIST()))
+      onApproved(mergeExtractionIntoVisit(baseValues, working, todayIST()))
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Save failed")
     } finally {
@@ -968,12 +965,16 @@ function countFlagged(working: WorkingExtraction): number {
  */
 export function RxVerifyPanel({
   scanId,
-  draft,
+  visitId,
+  baseValues,
   onClose,
   onApproved,
 }: {
   scanId: string
-  draft: VisitData
+  visitId: string
+  // The visit form's live values at review time — the merge base, so nothing
+  // staff already typed is lost.
+  baseValues: VisitValues
   onClose: () => void
   onApproved: (visitId: string, values: VisitValues) => void
 }) {
@@ -1084,8 +1085,8 @@ export function RxVerifyPanel({
             <VerifyForm
               key={`${scan.id}-${scan.status}`}
               scan={{ ...scan, extraction }}
-              draft={draft}
-              onApproved={(values) => onApproved(draft.id, values)}
+              baseValues={baseValues}
+              onApproved={(values) => onApproved(visitId, values)}
               onClose={onClose}
             />
           )}
