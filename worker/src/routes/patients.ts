@@ -272,6 +272,30 @@ patients.patch("/:pid/visits/:visitId", async (c) => {
   return c.json({ visit: presentVisit(visit) })
 })
 
+// DELETE /api/patients/:pid/visits/:visitId — permanently remove a visit.
+patients.delete("/:pid/visits/:visitId", async (c) => {
+  const pid = c.req.param("pid").trim().toUpperCase()
+  const visitId = c.req.param("visitId")
+
+  const db = createDb(c.env.DB)
+  const [existing] = await db
+    .select({ id: schema.patientVisits.id })
+    .from(schema.patientVisits)
+    .where(
+      and(
+        eq(schema.patientVisits.id, visitId),
+        eq(schema.patientVisits.patientPid, pid),
+      ),
+    )
+    .limit(1)
+  if (!existing) return bad(c, "Visit not found", 404)
+
+  await db
+    .delete(schema.patientVisits)
+    .where(eq(schema.patientVisits.id, visitId))
+  return c.json({ ok: true, id: visitId })
+})
+
 // GET /api/patients/:pid — single patient + their appointments (newest first).
 patients.get("/:pid", async (c) => {
   const pid = c.req.param("pid").trim().toUpperCase()

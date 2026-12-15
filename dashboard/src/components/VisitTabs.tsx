@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PatientOverview } from "@/features/patients/components/PatientOverview"
 import { RxCaptureDialog } from "@/features/patients/components/RxCaptureDialog"
 import { RxVerifyPanel } from "@/features/patients/components/RxVerifyPanel"
-import { apiGet, apiPatch, apiPost } from "@/lib/api"
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api"
 import { Printer } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -250,6 +250,32 @@ export function VisitTabs({
     }
   }
 
+  function removeVisitTab(id: string) {
+    const remaining = visitsState.filter((d) => d.id !== id)
+    setDraftVisits((current) => current.filter((visit) => visit.id !== id))
+    queryClient.setQueryData<VisitData[]>(key, (current = []) =>
+      current.filter((visit) => visit.id !== id)
+    )
+    if (active === id) {
+      setActive(
+        remaining.length ? remaining[remaining.length - 1].id : "overview"
+      )
+    }
+  }
+
+  async function handleDeleteVisit(id: string) {
+    if (id.startsWith("new-visit-")) {
+      // Never persisted — dropping the draft tab is the whole delete.
+      removeVisitTab(id)
+      return
+    }
+    await apiDelete(
+      `/api/patients/${encodeURIComponent(patient.pid)}/visits/${encodeURIComponent(id)}`
+    )
+    removeVisitTab(id)
+    toast.success("Visit deleted")
+  }
+
   return (
     <Tabs value={active} onValueChange={setActive} className="w-full">
       <div className="flex items-center gap-2">
@@ -298,6 +324,7 @@ export function VisitTabs({
             visit={d}
             onSave={(values) => handleSaveVisit(d.id, values)}
             onCancel={() => handleCancelVisit(d.id)}
+            onDelete={() => handleDeleteVisit(d.id)}
             onReviewScan={(scanId, values) =>
               setVerifying({ scanId, visitId: d.id, base: values })
             }

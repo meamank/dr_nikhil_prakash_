@@ -582,6 +582,7 @@ export function VisitForm({
   onSave,
   onCancel,
   onReviewScan,
+  onDelete,
 }: {
   visit: VisitData
   onSave: (values: VisitValues) => void | Promise<void>
@@ -589,6 +590,7 @@ export function VisitForm({
   // scanId + the form's live values, so verification merges onto exactly
   // what staff sees (never wiping typed entries).
   onReviewScan?: (scanId: string, values: VisitValues) => void
+  onDelete?: () => void | Promise<void>
 }) {
   const [pendingOptionCount, setPendingOptionCount] = useState(0)
   const [confirmRemoveT2dm, setConfirmRemoveT2dm] = useState(false)
@@ -601,6 +603,8 @@ export function VisitForm({
   const [draft, setDraft] = useState<VisitValues>(() => getVisitValues(visit))
   const [savingVisit, setSavingVisit] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [confirmDeleteVisit, setConfirmDeleteVisit] = useState(false)
+  const [deletingVisit, setDeletingVisit] = useState(false)
 
   useEffect(() => {
     // The parent replaces this object when verified extraction is applied —
@@ -721,6 +725,23 @@ export function VisitForm({
     }
     setDraft(getVisitValues(visit))
     setIsEditing(false)
+  }
+
+  async function handleDeleteVisit() {
+    if (!onDelete) return
+    setDeletingVisit(true)
+    setSaveError(null)
+    try {
+      await onDelete()
+      setConfirmDeleteVisit(false)
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : "Couldn’t delete visit."
+      )
+      setConfirmDeleteVisit(false)
+    } finally {
+      setDeletingVisit(false)
+    }
   }
 
   if (!isEditing) {
@@ -1089,8 +1110,32 @@ export function VisitForm({
           >
             Cancel
           </Button>
+          {onDelete && (
+            <Button
+              type="button"
+              variant="destructive"
+              className="ml-auto"
+              onClick={() => setConfirmDeleteVisit(true)}
+              disabled={pendingOptionCount > 0 || savingVisit || deletingVisit}
+            >
+              Delete
+            </Button>
+          )}
         </div>
       </CardContent>
+      <ConfirmDialog
+        open={confirmDeleteVisit}
+        onOpenChange={setConfirmDeleteVisit}
+        title="Delete visit?"
+        description={
+          visit.status === "draft"
+            ? "This unsaved draft will be discarded."
+            : "This visit and all its details will be permanently removed. This cannot be undone."
+        }
+        confirmLabel="Delete visit"
+        loading={deletingVisit}
+        onConfirm={() => void handleDeleteVisit()}
+      />
       <ConfirmDialog
         open={confirmRemoveT2dm}
         onOpenChange={setConfirmRemoveT2dm}
