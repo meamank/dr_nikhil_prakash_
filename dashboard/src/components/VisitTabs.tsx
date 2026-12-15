@@ -206,7 +206,10 @@ export function VisitTabs({
     await saveVisitMutation.mutateAsync({ id, values })
   }
 
-  function applyVerifiedToDraft(visitId: string, values: VisitValues) {
+  async function applyVerifiedToDraft(visitId: string, values: VisitValues) {
+    // Verification is the review step, so approved content saves straight
+    // through — no second pass over the edit form. On failure the merged
+    // draft is kept and staff save manually.
     setDraftVisits((current) =>
       current.map((visit) =>
         visit.id === visitId
@@ -216,15 +219,22 @@ export function VisitTabs({
     )
     setVerifying(null)
     setActive(visitId)
-    toast.success("Verified — applied to the visit", {
-      action: {
-        label: "Print",
-        onClick: () => {
-          setActive("overview")
-          window.setTimeout(() => window.print(), 350)
+    try {
+      await handleSaveVisit(visitId, values)
+      toast.success("Verified & saved", {
+        action: {
+          label: "Print",
+          onClick: () => {
+            setActive("overview")
+            window.setTimeout(() => window.print(), 350)
+          },
         },
-      },
-    })
+      })
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Save failed — review the draft"
+      )
+    }
   }
 
   // Draft only: discard the tab (accidental-click escape).
@@ -332,9 +342,9 @@ export function VisitTabs({
               visitId={verifying.visitId}
               baseValues={verifying.base}
               onClose={() => setVerifying(null)}
-              onApproved={(visitId, values) =>
-                applyVerifiedToDraft(visitId, values)
-              }
+              onApproved={(visitId, values) => {
+                void applyVerifiedToDraft(visitId, values)
+              }}
             />
           ) : null
         })()}

@@ -935,7 +935,7 @@ function VerifyForm({
             Close
           </Button>
           <Button type="button" onClick={() => void approve()} disabled={saving}>
-            {saving ? "Saving…" : "Approve & apply to visit"}
+            {saving ? "Saving…" : "Approve & save visit"}
           </Button>
         </div>
       </div>
