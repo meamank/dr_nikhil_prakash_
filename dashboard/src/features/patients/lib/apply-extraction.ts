@@ -43,6 +43,40 @@ export type VerifyExtraction = {
 
 const VISIT_FREQUENCIES = ["OD", "BD", "TDS", "BBF", "SOS"] as const
 
+/** Standard dose patterns per frequency — anything listed here adds no
+ * information beyond the frequency abbreviation itself. */
+const STANDARD_SCHEDULES: Record<string, string[]> = {
+  OD: ["1-0-0", "0-1-0", "0-0-1"],
+  BD: ["1-0-1"],
+  TDS: ["1-1-1"],
+  HS: ["0-0-1"],
+}
+
+/** Plain tablet/capsule counts ("1 tab") carry no dosing information. */
+function isPlainTabletCount(dose: string | null): boolean {
+  return !!dose && /^\d+\s*(tabs?|tablets?|caps?(ules)?)$/i.test(dose.trim())
+}
+
+/** Derive frequency from a standard pattern when the code is missing. */
+function frequencyFromSchedule(
+  schedule: string | null
+): Medicine["frequency"] | null {
+  const squashed = (schedule ?? "").trim().replace(/\s+/g, "")
+  if (["1-0-0", "0-1-0", "0-0-1"].includes(squashed)) return "OD"
+  if (squashed === "1-0-1") return "BD"
+  if (squashed === "1-1-1") return "TDS"
+  return null
+}
+
+function isRedundantSchedule(
+  schedule: string | null,
+  frequency: string
+): boolean {
+  if (!schedule || !schedule.trim()) return true
+  const squashed = schedule.trim().replace(/\s+/g, "")
+  return (STANDARD_SCHEDULES[frequency] ?? []).includes(squashed)
+}
+
 function cleanLines(values: (string | null | undefined)[]): string[] {
   return values
     .map((value) => (value ?? "").trim())
@@ -86,15 +120,19 @@ function mealText(relation: string | null): string {
 
 function toVisitMedicine(med: VerifyMedication): Medicine {
   const code = (med.frequency_code ?? "").trim().toUpperCase()
-  const frequency = (
-    VISIT_FREQUENCIES as readonly string[]
-  ).includes(code)
-    ? (code as Medicine["frequency"])
-    : "OD"
+  const schedule = (med.schedule_pattern ?? "").trim()
+  // Prefer the explicit code; fall back to the schedule pattern (1-0-1 → BD)
+  // before defaulting — never silently downgrade a real schedule to OD.
+  const frequency =
+    (VISIT_FREQUENCIES as readonly string[]).includes(code)
+      ? (code as Medicine["frequency"])
+      : (frequencyFromSchedule(schedule) ?? "OD")
+  // Notes keep only what the frequency column doesn't already say: exotic
+  // schedules, non-tablet doses, meal relation, special instructions.
   const notes = cleanLines([
-    med.dose_per_intake,
+    !isPlainTabletCount(med.dose_per_intake) ? med.dose_per_intake : null,
     frequency === "OD" && code && code !== "OD" ? `Freq ${code}` : null,
-    med.schedule_pattern,
+    !isRedundantSchedule(schedule || null, frequency) ? schedule : null,
     mealText(med.meal_relation),
     med.special_instructions,
   ]).join(" · ")

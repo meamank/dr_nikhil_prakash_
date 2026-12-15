@@ -587,7 +587,7 @@ function MedicinesTables({ visits }: { visits: VisitData[] }) {
             (medicine, index) => (
               <TableRow key={`${medicine.name}-${index}`}>
                 <TableCell className="min-w-40 text-xs font-semibold wrap-break-word whitespace-normal">
-                  {formatClinicalText(medicine.name)}
+                  {index + 1}. {formatClinicalText(medicine.name)}
                   {medicine.notes && (
                     <p className="mt-0.5 font-mono text-xs font-normal wrap-break-word text-muted-foreground">
                       Notes: {formatClinicalText(medicine.notes)}
