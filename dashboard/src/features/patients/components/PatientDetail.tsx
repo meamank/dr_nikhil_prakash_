@@ -20,6 +20,7 @@ const routeApi = getRouteApi("/_authenticated/patients/$patientId")
 
 export default function PatientDetail() {
   const { patientId } = routeApi.useParams()
+  const search = routeApi.useSearch()
   const queryClient = useQueryClient()
   const [editingDemographics, setEditingDemographics] = useState(false)
   const patientQuery = useQuery(patientQueryOptions(patientId))
@@ -102,6 +103,7 @@ export default function PatientDetail() {
               ageYears: patient.ageYears,
               gender: patient.gender,
             }}
+            autoOpenCapture={search.addVisit === 1}
           />
           <EditPatientSheet
             patient={patient}

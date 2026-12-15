@@ -234,6 +234,17 @@ export function DataTable({
           header: () => <div className="text-right">Action</div>,
           cell: ({ row }) => (
             <div className="flex justify-end gap-2">
+              {row.original.patientPid && (
+                <Button size="sm" asChild>
+                  <Link
+                    to="/patients/$patientId"
+                    params={{ patientId: row.original.patientPid }}
+                    search={{ addVisit: 1 }}
+                  >
+                    Add Visit
+                  </Link>
+                </Button>
+              )}
               {onEdit && (
                 <Button
                   size="sm"
@@ -394,6 +405,22 @@ export function DataTable({
                 >
                   <div className="overflow-hidden">
                     <div className="mt-2 space-y-2 border-t py-2">
+                      {appointment.patientPid && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-muted-foreground">
+                            Visit
+                          </span>
+                          <Button size="sm" asChild>
+                            <Link
+                              to="/patients/$patientId"
+                              params={{ patientId: appointment.patientPid }}
+                              search={{ addVisit: 1 }}
+                            >
+                              Add Visit
+                            </Link>
+                          </Button>
+                        </div>
+                      )}
                       {onMarkPaid &&
                         !appointment.patientPid &&
                         appointment.status === "not_paid" && (

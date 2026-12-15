@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   useMutation,
   useQuery,
@@ -75,17 +75,22 @@ function visitQueryKey(pid: string) {
 export function VisitTabs({
   patient,
   onAddVisit,
+  autoOpenCapture,
 }: {
   patient: PatientTabInfo
   // Kept optional for backwards-compat: backend appointments are NOT
   // auto-rendered as tabs — the profile starts with Overview only.
   visits?: VisitTabItem[]
   onAddVisit?: () => void
+  // ?addVisit=1 opens the Add Visit capture flow immediately (used by the
+  // appointments queue "Add Visit" action).
+  autoOpenCapture?: boolean
 }) {
   const queryClient = useQueryClient()
   const [draftVisits, setDraftVisits] = useState<VisitData[]>([])
   const [active, setActive] = useState("overview")
   const [captureOpen, setCaptureOpen] = useState(false)
+  const autoOpenedRef = useRef(false)
   const [verifying, setVerifying] = useState<{
     scanId: string
     visitId: string
@@ -111,7 +116,16 @@ export function VisitTabs({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDraftVisits([])
     setActive("overview")
+    autoOpenedRef.current = false
   }, [patient.pid])
+
+  useEffect(() => {
+    // Deep link from the appointments queue: open capture once per patient.
+    if (autoOpenCapture && !autoOpenedRef.current) {
+      autoOpenedRef.current = true
+      setCaptureOpen(true)
+    }
+  }, [autoOpenCapture, patient.pid])
 
   const saveVisitMutation = useMutation({
     mutationFn: async ({ id, values }: { id: string; values: VisitValues }) => {
