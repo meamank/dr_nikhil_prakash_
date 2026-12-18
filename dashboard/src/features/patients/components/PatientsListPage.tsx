@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   keepPreviousData,
   useMutation,
@@ -10,10 +10,20 @@ import { toast } from "sonner"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
-import { apiDelete, apiGet, apiPost } from "@/lib/api"
+import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api"
 import { PatientsTable, type PatientRow } from "./patients-table"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { AddPatientSheet, type NewPatient } from "./AddPatientSheet"
+import { RxCaptureDialog } from "./RxCaptureDialog"
+import {
+  RxVerifyPanel,
+  type NewPatientDetails,
+  type WorkingExtraction,
+} from "./RxVerifyPanel"
+import {
+  emptyVisitValues,
+  mergeExtractionIntoVisit,
+} from "../lib/apply-extraction"
 import { Route, type PatientClinic } from "@/routes/_authenticated/patients/index"
 
 function todayIST(): string {
@@ -47,6 +57,13 @@ export default function PatientsListPage() {
   const [q, setQ] = useState(appliedQuery)
   const [pendingPid, setPendingPid] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [captureOpen, setCaptureOpen] = useState(false)
+  const [newPatientScanId, setNewPatientScanId] = useState<string | null>(
+    null
+  )
+  // If patient creation succeeded but a later step failed, reuse the new PID
+  // on retry instead of creating duplicate patient records.
+  const createdPatientPidRef = useRef<string | null>(null)
 
   useEffect(() => {
     // Back/forward navigation can restore a different applied URL search.
@@ -157,6 +174,56 @@ export default function PatientsListPage() {
     const pid = pendingPid
     setPendingPid(null)
     deletePatientMutation.mutate(pid)
+  }
+
+  async function handleNewPatientApproved(
+    details: NewPatientDetails,
+    extraction: WorkingExtraction
+  ) {
+    const scanId = newPatientScanId
+    if (!scanId) return
+    let pid = createdPatientPidRef.current
+    if (!pid) {
+      const response = await apiPost<{ patient?: PatientRow }>(
+        "/api/patients",
+        {
+          fullName: details.fullName,
+          mobile: details.mobile,
+          address: details.address,
+          ageYears: details.ageYears,
+          gender: details.gender,
+        }
+      )
+      pid = response.patient?.pid ?? null
+      if (!pid) throw new Error("Could not create the patient record.")
+      createdPatientPidRef.current = pid
+    }
+    await apiPut(
+      `/api/v1/prescriptions/${encodeURIComponent(scanId)}/verify`,
+      { extraction, patientPid: pid }
+    )
+    const today = todayIST()
+    const visitValues = {
+      ...mergeExtractionIntoVisit(emptyVisitValues(today), extraction, today),
+      scanId,
+    }
+    const visitResponse = await apiPost<{ visit?: { id: string } }>(
+      `/api/patients/${encodeURIComponent(pid)}/visits`,
+      visitValues
+    )
+    const visitId = visitResponse.visit?.id
+    setNewPatientScanId(null)
+    createdPatientPidRef.current = null
+    toast.success(`Patient ${pid} created with visit`)
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["patients"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ])
+    navigate({
+      to: "/patients/$patientId",
+      params: { patientId: pid },
+      search: visitId ? { visit: visitId } : {},
+    })
   }
 
   function searchAllPatients() {
@@ -287,7 +354,7 @@ export default function PatientsListPage() {
               {displayedTotal} patient{displayedTotal === 1 ? "" : "s"}
             </p>
           )}
-          <Button onClick={() => setAdding(true)}>+ Add patient</Button>
+          <Button onClick={() => setCaptureOpen(true)}>+ Add patient</Button>
         </div>
       </div>
 
@@ -360,6 +427,39 @@ export default function PatientsListPage() {
         onSave={(patient) => createPatientMutation.mutate(patient)}
         saving={createPatientMutation.isPending}
       />
+      {captureOpen && (
+        <RxCaptureDialog
+          open
+          purpose="patient"
+          onOpenChange={(next) => {
+            if (!next) setCaptureOpen(false)
+          }}
+          onUploaded={(scan) => {
+            setCaptureOpen(false)
+            createdPatientPidRef.current = null
+            if (scan.status === "uploaded") {
+              // Reading failed/queued — fall back to the manual patient form.
+              setAdding(true)
+            } else {
+              setNewPatientScanId(scan.id)
+            }
+          }}
+          onSkip={() => {
+            setCaptureOpen(false)
+            setAdding(true)
+          }}
+        />
+      )}
+      {newPatientScanId && (
+        <RxVerifyPanel
+          scanId={newPatientScanId}
+          onClose={() => {
+            setNewPatientScanId(null)
+            createdPatientPidRef.current = null
+          }}
+          onNewPatientApproved={handleNewPatientApproved}
+        />
+      )}
     </div>
   )
 }

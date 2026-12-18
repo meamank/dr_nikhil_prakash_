@@ -138,9 +138,11 @@ scans.get("/", async (c) => {
   return c.json({ scans: rows.map(presentScan) })
 })
 
-// POST /api/v1/prescriptions/extract — multipart { image: File, patientPid: string }.
+// POST /api/v1/prescriptions/extract — multipart { image: File, patientPid?: string }.
 // Stores the original in R2, creates a draft row, then runs the VLM pass
 // (Pipeline 2) plus matching/guardrails (Pipeline 3) inline when configured.
+// patientPid may be omitted for the new-patient flow: the scan stays
+// unassigned until verification creates the patient record.
 scans.post("/extract", async (c) => {
   if (!c.env.RX_UPLOADS) {
     return bad(
@@ -150,12 +152,11 @@ scans.post("/extract", async (c) => {
     )
   }
   const form = await c.req.formData().catch(() => null)
-  if (!form) return bad(c, "Send a multipart form with image + patientPid")
+  if (!form) return bad(c, "Send a multipart form with an image")
 
-  const pid = String(form.get("patientPid") ?? "")
+  const patientPidParam = String(form.get("patientPid") ?? "")
     .trim()
     .toUpperCase()
-  if (!pid) return bad(c, "Missing patientPid")
 
   const image = form.get("image")
   if (!(image instanceof File)) return bad(c, "Attach a photo as image")
@@ -168,23 +169,25 @@ scans.post("/extract", async (c) => {
   }
 
   const db = createDb(c.env.DB)
-  const [patient] = await db
-    .select({ pid: schema.patients.pid })
-    .from(schema.patients)
-    .where(eq(schema.patients.pid, pid))
-    .limit(1)
-  if (!patient) return bad(c, "Patient not found", 404)
+  if (patientPidParam) {
+    const [patient] = await db
+      .select({ pid: schema.patients.pid })
+      .from(schema.patients)
+      .where(eq(schema.patients.pid, patientPidParam))
+      .limit(1)
+    if (!patient) return bad(c, "Patient not found", 404)
+  }
 
   const { user } = c.get("staffSession")
   const id = crypto.randomUUID()
   const ext = image.type === "image/png" ? "png" : "jpg"
-  const r2Key = `rx-scans/${pid}/${id}.${ext}`
+  const r2Key = `rx-scans/${patientPidParam || "unassigned"}/${id}.${ext}`
   await c.env.RX_UPLOADS.put(r2Key, await image.arrayBuffer(), {
     httpMetadata: { contentType: image.type || "image/jpeg" },
   })
   await db.insert(schema.prescriptionScans).values({
     id,
-    patientPid: pid,
+    patientPid: patientPidParam || null,
     r2Key,
     status: "uploaded",
     uploadedBy: user.id,
@@ -310,6 +313,7 @@ scans.put("/:id/verify", async (c) => {
   if (!scan) return bad(c, "Scan not found", 404)
   const body = (await c.req.json().catch(() => null)) as {
     extraction?: unknown
+    patientPid?: unknown
   } | null
   const extraction = body?.extraction
   if (
@@ -320,12 +324,34 @@ scans.put("/:id/verify", async (c) => {
   ) {
     return bad(c, "A verified extraction with a medications array is required")
   }
+  // A scan captured in the new-patient flow starts unassigned; verification
+  // supplies the freshly created patient's PID so the photo attaches to them.
+  const requestedPid =
+    typeof body?.patientPid === "string"
+      ? body.patientPid.trim().toUpperCase()
+      : ""
+  let targetPid = scan.patientPid
+  if (!targetPid) {
+    if (!requestedPid) {
+      return bad(c, "Scan is not linked to a patient — provide patientPid")
+    }
+    const [patient] = await db
+      .select({ pid: schema.patients.pid })
+      .from(schema.patients)
+      .where(eq(schema.patients.pid, requestedPid))
+      .limit(1)
+    if (!patient) return bad(c, "Patient not found", 404)
+    targetPid = requestedPid
+  } else if (requestedPid && requestedPid !== targetPid) {
+    return bad(c, "Scan is already linked to a different patient", 409)
+  }
   const serialized = JSON.stringify(extraction)
   if (serialized.length > 100_000) return bad(c, "Verified extraction is too large")
   await db
     .update(schema.prescriptionScans)
     .set({
       status: "verified",
+      patientPid: targetPid,
       extraction: serialized,
       updatedAt: new Date(),
     })

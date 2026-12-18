@@ -12,6 +12,7 @@ import { RxVerifyPanel } from "@/features/patients/components/RxVerifyPanel"
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api"
 import { Printer } from "lucide-react"
 import { toast } from "sonner"
+import { emptyVisitValues } from "@/features/patients/lib/apply-extraction"
 import {
   VisitForm,
   type VisitData,
@@ -72,10 +73,13 @@ function visitQueryKey(pid: string) {
   return ["patient", pid, "visits"] as const
 }
 
+const EMPTY_VISITS: VisitData[] = []
+
 export function VisitTabs({
   patient,
   onAddVisit,
   autoOpenCapture,
+  initialVisitId,
 }: {
   patient: PatientTabInfo
   // Kept optional for backwards-compat: backend appointments are NOT
@@ -85,12 +89,15 @@ export function VisitTabs({
   // ?addVisit=1 opens the Add Visit capture flow immediately (used by the
   // appointments queue "Add Visit" action).
   autoOpenCapture?: boolean
+  // ?visit=<id> opens that saved visit tab (used after creating a visit).
+  initialVisitId?: string
 }) {
   const queryClient = useQueryClient()
   const [draftVisits, setDraftVisits] = useState<VisitData[]>([])
   const [active, setActive] = useState("overview")
   const [captureOpen, setCaptureOpen] = useState(false)
   const autoOpenedRef = useRef(false)
+  const initialVisitApplied = useRef(false)
   const [verifying, setVerifying] = useState<{
     scanId: string
     visitId: string
@@ -109,7 +116,7 @@ export function VisitTabs({
     // Do not replace data while a clinician is entering an active visit.
     refetchOnWindowFocus: false,
   })
-  const savedVisits = visitsQuery.data ?? []
+  const savedVisits = visitsQuery.data ?? EMPTY_VISITS
   const visitsState = [...savedVisits, ...draftVisits]
 
   useEffect(() => {
@@ -118,7 +125,8 @@ export function VisitTabs({
     setDraftVisits([])
     setActive("overview")
     autoOpenedRef.current = false
-  }, [patient.pid])
+    initialVisitApplied.current = false
+  }, [patient.pid, initialVisitId])
 
   useEffect(() => {
     // Deep link from the appointments queue: open capture once per patient.
@@ -127,6 +135,19 @@ export function VisitTabs({
       setCaptureOpen(true)
     }
   }, [autoOpenCapture, patient.pid])
+
+  useEffect(() => {
+    // ?visit=<id> (e.g. just created via Add Visit flow) opens that saved tab
+    // once the visits list contains it. Drafts are unaffected.
+    if (
+      initialVisitId &&
+      !initialVisitApplied.current &&
+      savedVisits.some((visit) => visit.id === initialVisitId)
+    ) {
+      initialVisitApplied.current = true
+      setActive(initialVisitId)
+    }
+  }, [initialVisitId, savedVisits])
 
   const saveVisitMutation = useMutation({
     mutationFn: async ({ id, values }: { id: string; values: VisitValues }) => {
@@ -156,32 +177,12 @@ export function VisitTabs({
     },
   })
 
-  function blankVisitValues(): VisitValues {
-    return {
-      visitDate: todayISTDate(),
-      bloodPressure: "",
-      weight: "",
-      chestHeartSound: "Normal",
-      otherChestHeartSound: "",
-      chiefComplaint: [],
-      previousMedicalHistory: [],
-      diagnosis: [],
-      labReports: [],
-      medicinesPrescribed: [],
-      remarks: "",
-      t2dmAssessment: null,
-      ibsAssessment: null,
-      diabetesIntake: null,
-      scanId: null,
-    }
-  }
-
   function createDraftVisit(scanId: string | null): {
     id: string
     values: VisitValues
   } {
     onAddVisit?.()
-    const values: VisitValues = { ...blankVisitValues(), scanId }
+    const values: VisitValues = { ...emptyVisitValues(todayISTDate()), scanId }
     const id = `new-visit-${Date.now()}`
     setDraftVisits((prev) => [
       ...prev,

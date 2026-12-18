@@ -41,6 +41,27 @@ export type VerifyExtraction = {
   follow_up: { after_days: number | null; raw_text: string | null }
 }
 
+/** Fresh visit payload for a given date — shared by manual/auto/saved flows. */
+export function emptyVisitValues(visitDate: string): VisitValues {
+  return {
+    visitDate,
+    bloodPressure: "",
+    weight: "",
+    chestHeartSound: "Normal",
+    otherChestHeartSound: "",
+    chiefComplaint: [],
+    previousMedicalHistory: [],
+    diagnosis: [],
+    labReports: [],
+    medicinesPrescribed: [],
+    remarks: "",
+    t2dmAssessment: null,
+    ibsAssessment: null,
+    diabetesIntake: null,
+    scanId: null,
+  }
+}
+
 const VISIT_FREQUENCIES = ["OD", "BD", "TDS", "BBF", "SOS"] as const
 
 /** Standard dose patterns per frequency — anything listed here adds no

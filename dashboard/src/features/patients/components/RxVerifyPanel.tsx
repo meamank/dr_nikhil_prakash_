@@ -10,9 +10,7 @@ import {
   useMedicineCatalogue,
   type CatalogueMedicine,
 } from "../hooks/useMedicineCatalogue"
-import {
-  mergeExtractionIntoVisit,
-} from "../lib/apply-extraction"
+import { mergeExtractionIntoVisit } from "../lib/apply-extraction"
 import type { VisitValues } from "./VisitForm"
 
 type Confidence = "high" | "medium" | "low"
@@ -46,7 +44,7 @@ type WorkingVitals = {
   confidence: Confidence
 }
 
-type WorkingExtraction = {
+export type WorkingExtraction = {
   visit_date: { iso_date: string | null; raw_text: string | null; confidence: Confidence }
   patient: { name: string | null; age_years: number | null; sex: string | null; confidence: Confidence }
   vitals: WorkingVitals
@@ -92,6 +90,37 @@ function stringsOrEmpty(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string")
     : []
+}
+
+export type NewPatientDetails = {
+  fullName: string
+  mobile: string
+  address: string
+  ageYears: number
+  gender: "male" | "female" | "other"
+}
+
+function normalizeGender(
+  value: string | null
+): "" | "male" | "female" | "other" {
+  const normalized = (value ?? "").trim().toLowerCase()
+  if (["male", "m", "man", "boy"].includes(normalized)) return "male"
+  if (["female", "f", "woman", "girl"].includes(normalized)) return "female"
+  if (
+    ["other", "o", "transgender", "trans", "nonbinary", "non-binary"].includes(
+      normalized
+    )
+  ) {
+    return "other"
+  }
+  return ""
+}
+
+function normalizeIndianMobile(value: string): string {
+  const digits = value.replace(/\D/g, "")
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2)
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1)
+  return digits
 }
 
 /** Tolerant parse of the stored extraction into an editable working copy. */
@@ -400,17 +429,26 @@ function MedNameInput({
 function VerifyForm({
   scan,
   baseValues,
+  newPatientMode = false,
   onApproved,
+  onNewPatientApproved,
   onClose,
 }: {
   scan: ScanPayload & { extraction: WorkingExtraction }
-  baseValues: VisitValues
-  onApproved: (values: VisitValues) => void
+  baseValues?: VisitValues
+  newPatientMode?: boolean
+  onApproved?: (values: VisitValues) => void
+  onNewPatientApproved?: (
+    details: NewPatientDetails,
+    extraction: WorkingExtraction
+  ) => Promise<void>
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const rootRef = useRef<HTMLDivElement | null>(null)
   const [working, setWorking] = useState<WorkingExtraction>(scan.extraction)
+  const [mobile, setMobile] = useState("")
+  const [address, setAddress] = useState("")
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
@@ -436,6 +474,64 @@ function VerifyForm({
 
   async function approve() {
     if (saving) return
+    if (newPatientMode) {
+      const fullName = (working.patient.name ?? "").trim()
+      const age = working.patient.age_years
+      const gender = normalizeGender(working.patient.sex)
+      const normalizedMobile = normalizeIndianMobile(mobile)
+      if (fullName.length < 2) {
+        setSaveError("Enter the patient's full name (picked from the prescription).")
+        return
+      }
+      if (age == null || !Number.isFinite(age) || age < 0 || age > 130) {
+        setSaveError("Enter a valid age for the patient.")
+        return
+      }
+      if (!gender) {
+        setSaveError("Select the patient's sex.")
+        return
+      }
+      if (!/^[6-9]\d{9}$/.test(normalizedMobile)) {
+        setSaveError("Enter a valid 10-digit mobile number for the patient.")
+        return
+      }
+      if (working.vitals.weight_kg == null || working.vitals.weight_kg <= 0) {
+        setSaveError(
+          "Enter the patient's weight (kg) — required to save the visit."
+        )
+        return
+      }
+      if (!onNewPatientApproved) return
+      setSaving(true)
+      setSaveError(null)
+      try {
+        const finalizedWorking: WorkingExtraction = {
+          ...working,
+          patient: {
+            ...working.patient,
+            name: fullName,
+            age_years: Math.trunc(age),
+            sex: gender,
+          },
+        }
+        await onNewPatientApproved(
+          {
+            fullName,
+            mobile: normalizedMobile,
+            address: address.trim(),
+            ageYears: Math.trunc(age),
+            gender,
+          },
+          finalizedWorking
+        )
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : "Save failed")
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    if (!baseValues || !onApproved) return
     setSaving(true)
     setSaveError(null)
     try {
@@ -543,15 +639,19 @@ function VerifyForm({
     <div ref={rootRef} onKeyDown={handleKeys} className="grid gap-4">
       <section className="grid gap-2 rounded-lg border p-3">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold">Patient & vitals</h3>
-          <span className="ml-auto text-xs text-muted-foreground">
-            Patient details are reference-only; the visit keeps the PID record.
+          <h3 className="text-sm font-semibold">
+            {newPatientMode ? "New patient & vitals" : "Patient & vitals"}
+          </h3>
+          <span className="ml-auto text-right text-xs text-muted-foreground">
+            {newPatientMode
+              ? "Name, age and sex are picked from the prescription — add a mobile number to create the patient record."
+              : "Patient details are reference-only; the visit keeps the PID record."}
           </span>
         </div>
         <div className="grid gap-2 sm:grid-cols-3">
           <LabeledInput
             id="vf-name"
-            label="Patient name (as written)"
+            label={newPatientMode ? "Patient full name" : "Patient name (as written)"}
             confidence={working.patient.confidence}
             value={working.patient.name ?? ""}
             onChange={(event) =>
@@ -566,6 +666,54 @@ function VerifyForm({
               patchPatient({ age_years })
             )}
           />
+          {newPatientMode && (
+            <>
+              <div className="grid gap-1">
+                <Label htmlFor="vf-sex" className="text-xs">
+                  Sex
+                </Label>
+                <NativeSelect
+                  id="vf-sex"
+                  className="w-full"
+                  value={normalizeGender(working.patient.sex)}
+                  onChange={(event) =>
+                    patchPatient({ sex: event.target.value || null })
+                  }
+                  {...flagAttrs(working.patient.confidence)}
+                >
+                  <NativeSelectOption value="">Select</NativeSelectOption>
+                  <NativeSelectOption value="male">Male</NativeSelectOption>
+                  <NativeSelectOption value="female">
+                    Female
+                  </NativeSelectOption>
+                  <NativeSelectOption value="other">Other</NativeSelectOption>
+                </NativeSelect>
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="vf-mobile" className="text-xs">
+                  Mobile (required)
+                </Label>
+                <Input
+                  id="vf-mobile"
+                  inputMode="numeric"
+                  value={mobile}
+                  onChange={(event) => setMobile(event.target.value)}
+                  placeholder="10-digit mobile"
+                />
+              </div>
+              <div className="grid gap-1">
+                <Label htmlFor="vf-address" className="text-xs">
+                  Address
+                </Label>
+                <Input
+                  id="vf-address"
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  placeholder="Optional"
+                />
+              </div>
+            </>
+          )}
           <LabeledInput
             id="vf-bp"
             label="BP (sys/dia)"
@@ -610,6 +758,12 @@ function VerifyForm({
           />
         </div>
         <FlagNote confidence={working.vitals.confidence} />
+        {newPatientMode && working.patient.confidence !== "high" && (
+          <FlagNote
+            confidence={working.patient.confidence}
+            reason="Review patient details picked from the prescription"
+          />
+        )}
       </section>
 
       <section className="grid gap-2 rounded-lg border p-3">
@@ -935,7 +1089,11 @@ function VerifyForm({
             Close
           </Button>
           <Button type="button" onClick={() => void approve()} disabled={saving}>
-            {saving ? "Saving…" : "Approve & save visit"}
+            {saving
+              ? "Saving…"
+              : newPatientMode
+                ? "Approve & add patient + visit"
+                : "Approve & save visit"}
           </Button>
         </div>
       </div>
@@ -969,15 +1127,23 @@ export function RxVerifyPanel({
   baseValues,
   onClose,
   onApproved,
+  onNewPatientApproved,
 }: {
   scanId: string
-  visitId: string
+  // Existing-patient flow: the draft visit receiving the merged extraction.
+  visitId?: string
   // The visit form's live values at review time — the merge base, so nothing
   // staff already typed is lost.
-  baseValues: VisitValues
+  baseValues?: VisitValues
   onClose: () => void
-  onApproved: (visitId: string, values: VisitValues) => void
+  onApproved?: (visitId: string, values: VisitValues) => void
+  // New-patient flow: verification creates the patient + visit itself.
+  onNewPatientApproved?: (
+    details: NewPatientDetails,
+    extraction: WorkingExtraction
+  ) => Promise<void>
 }) {
+  const newPatientMode = Boolean(onNewPatientApproved)
   const scanQuery = useQuery({
     queryKey: ["rx-scan", scanId],
     queryFn: () =>
@@ -1014,7 +1180,11 @@ export function RxVerifyPanel({
       <div className="sticky top-0 z-10 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 p-3">
           <div>
-            <h2 className="text-base font-semibold">Verify prescription</h2>
+            <h2 className="text-base font-semibold">
+              {newPatientMode
+                ? "Verify prescription — new patient"
+                : "Verify prescription"}
+            </h2>
             {extraction && (
               <p className="text-xs text-muted-foreground">
                 {countFlagged(extraction) === 0
@@ -1086,7 +1256,13 @@ export function RxVerifyPanel({
               key={`${scan.id}-${scan.status}`}
               scan={{ ...scan, extraction }}
               baseValues={baseValues}
-              onApproved={(values) => onApproved(visitId, values)}
+              newPatientMode={newPatientMode}
+              onApproved={
+                visitId && onApproved
+                  ? (values) => onApproved(visitId, values)
+                  : undefined
+              }
+              onNewPatientApproved={onNewPatientApproved}
               onClose={onClose}
             />
           )}

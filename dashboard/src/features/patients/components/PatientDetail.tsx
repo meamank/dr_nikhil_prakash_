@@ -104,6 +104,7 @@ export default function PatientDetail() {
               gender: patient.gender,
             }}
             autoOpenCapture={search.addVisit === 1}
+            initialVisitId={search.visit}
           />
           <EditPatientSheet
             patient={patient}

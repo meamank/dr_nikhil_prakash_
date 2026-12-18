@@ -35,12 +35,16 @@ export function RxCaptureDialog({
   open,
   onOpenChange,
   patientPid,
+  purpose = "visit",
   onUploaded,
   onSkip,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  patientPid: string
+  // Omit for the new-patient flow: the scan stays unassigned until the
+  // verified extraction creates the patient record.
+  patientPid?: string
+  purpose?: "visit" | "patient"
   onUploaded: (scan: RxScanRef) => void
   onSkip: () => void
 }) {
@@ -179,7 +183,7 @@ export function RxCaptureDialog({
       const blob = await canvasToJpeg(renderProcessed(bitmap, rotation))
       const form = new FormData()
       form.append("image", blob, "prescription.jpg")
-      form.append("patientPid", patientPid)
+      if (patientPid) form.append("patientPid", patientPid)
       const res = await fetch(`${apiBase()}/api/v1/prescriptions/extract`, {
         method: "POST",
         credentials: "include",
@@ -192,7 +196,11 @@ export function RxCaptureDialog({
       if (res.status === 502 && data?.scan) {
         // Photo saved, machine reading failed — still start the visit with
         // the photo attached; extraction can be retried from the visit.
-        toast.warning("Photo saved, but reading failed — retry from the visit")
+        toast.warning(
+          purpose === "patient"
+            ? "Photo saved, but reading failed — enter the patient manually"
+            : "Photo saved, but reading failed — retry from the visit"
+        )
         onUploaded(data.scan)
         return
       }
@@ -212,10 +220,15 @@ export function RxCaptureDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New visit — prescription photo</DialogTitle>
+          <DialogTitle>
+            {purpose === "patient"
+              ? "New patient — prescription photo"
+              : "New visit — prescription photo"}
+          </DialogTitle>
           <DialogDescription>
-            Photograph the paper prescription first; its text will be extracted
-            automatically. Or skip and enter the visit manually.
+            {purpose === "patient"
+              ? "Photograph the paper prescription first; patient details and the visit are filled from it. Or skip and enter the patient manually."
+              : "Photograph the paper prescription first; its text will be extracted automatically. Or skip and enter the visit manually."}
           </DialogDescription>
         </DialogHeader>
 
@@ -225,7 +238,6 @@ export function RxCaptureDialog({
               ref={fileRef}
               type="file"
               accept="image/*"
-              capture="environment"
               className="hidden"
               aria-label="Upload prescription photo"
               onChange={(event) => {
@@ -254,7 +266,9 @@ export function RxCaptureDialog({
               className="justify-self-center text-xs font-medium text-muted-foreground hover:text-foreground hover:underline hover:underline-offset-4"
               onClick={onSkip}
             >
-              Skip — enter visit manually
+              {purpose === "patient"
+                ? "Skip — enter patient manually"
+                : "Skip — enter visit manually"}
             </button>
           </div>
         )}
@@ -356,7 +370,11 @@ export function RxCaptureDialog({
               </p>
             )}
             <Button type="button" onClick={upload} disabled={uploading}>
-              {uploading ? "Uploading & reading…" : "Use photo — start visit"}
+              {uploading
+                ? "Uploading & reading…"
+                : purpose === "patient"
+                  ? "Use photo — continue"
+                  : "Use photo — start visit"}
             </Button>
             {!uploading && (
               <p className="text-xs text-muted-foreground">

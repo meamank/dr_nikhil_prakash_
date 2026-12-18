@@ -313,9 +313,12 @@ export const prescriptionScans = sqliteTable(
   "prescription_scans",
   {
     id: text("id").primaryKey(), // uuid
-    patientPid: text("patient_pid")
-      .notNull()
-      .references(() => patients.pid, { onDelete: "cascade" }),
+    // Null until the patient record exists (new-patient Add Visit flow:
+    // the prescription is captured first and the patient is created from
+    // the verified extraction).
+    patientPid: text("patient_pid").references(() => patients.pid, {
+      onDelete: "cascade",
+    }),
     // R2 object key of the original upload, e.g. rx-scans/PID000001/<uuid>.jpg
     r2Key: text("r2_key").notNull(),
     status: text("status", {
