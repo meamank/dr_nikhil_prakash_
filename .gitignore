@@ -62,6 +62,7 @@ Clinic-Portal-architecture.md
 !web/public/**/*.webp
 !dashboard/public/**/*.png
 !dashboard/public/**/*.webp
+!dashboard/src/assets/avatars/dr-avatar.png
 
 # Agent skills (local dev tooling)
 .agent/
