@@ -106,6 +106,5 @@ docs/design/android/theme/colors.kt
 docs/design/android/theme/README.md
 docs/design/android/theme/theme.kt
 docs/design/android/theme/typo.kt
-dashboard/scripts/generate-medicine-catalogue.mjs
 worker/audits/medicine-catalogue-benchmark-2026-10-10.md
 worker/audits/medicine-prefix-sizes-2026-10-10.md
